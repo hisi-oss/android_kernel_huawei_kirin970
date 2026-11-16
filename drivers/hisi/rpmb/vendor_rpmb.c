@@ -311,7 +311,9 @@ static void rpmb_work_routine(void)
 		goto out;
 	}
 
+#ifndef CONFIG_RPMB_EMUI91
 	g_atf_start_time = request->rpmb_atf_start_time;
+#endif
 	g_work_queue_start = hisi_getcurtime();
 	__pm_wakeup_event(&vendor_rpmb.wake_lock, jiffies_to_msecs(2 * HZ));
 
@@ -338,7 +340,9 @@ out:
 		rpmb_print_frame_buf("frame failed",
 				     (void *)&request->error_frame, 512, 16);
 	}
+#ifndef CONFIG_RPMB_EMUI91
 	g_atf_end_time = request->rpmb_atf_end_time;
+#endif
 }
 
 static void rpmb_request_dispatch(void)
@@ -597,6 +601,11 @@ static int rpmb_device_init(void)
 
 	rpmb_request_phy = bl31_smem_base + data[0];
 	mem_size = data[1];
+	if (mem_size < sizeof(struct rpmb_request)) {
+		pr_err("rpmb shared memory too small: %lu < %zu\n",
+		       mem_size, sizeof(struct rpmb_request));
+		goto err_node;
+	}
 
 	vendor_rpmb.rpmb_request = ioremap_wc(rpmb_request_phy, mem_size);
 	if (!vendor_rpmb.rpmb_request)
