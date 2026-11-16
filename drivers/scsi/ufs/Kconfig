@@ -128,6 +128,15 @@ config SCSI_UFS_KIRIN
 
 	  If unsure, say N.
 
+config SCSI_UFS_EMUI91
+	bool "EMUI9 UFS inline crypto SMC"
+	depends on SCSI_UFS_ARIES && SCSI_UFS_INLINE_CRYPTO
+	depends on !SCSI_UFS_ENHANCED_INLINE_CRYPTO_V2
+	default n
+	help
+	  Use the inline key setup SMC (0xc600fff5) of the EMUI9 BL31
+	  instead of 0xc600ff20.
+
 config SCSI_UFS_GEMINI
 	  tristate "UFS Host GEMINI Controller Driver"
 	  depends on SCSI_UFSHCD && SCSI_UFSHCD_PLATFORM && SCSI_UFS_KIRIN

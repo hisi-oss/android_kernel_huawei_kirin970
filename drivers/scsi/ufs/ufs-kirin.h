@@ -347,7 +347,11 @@ enum {
 
 /* Here external BL31 function declaration for UFS inline encrypt */
 /* Now it is a test magic number */
+#ifdef CONFIG_SCSI_UFS_EMUI91
+#define RPMB_SVC_UFS_TEST 0xc600FFF5
+#else
 #define RPMB_SVC_UFS_TEST 0xc600FF20
+#endif
 
 /* use #0~29 key index */
 #ifdef CONFIG_SCSI_UFS_ENHANCED_INLINE_CRYPTO
