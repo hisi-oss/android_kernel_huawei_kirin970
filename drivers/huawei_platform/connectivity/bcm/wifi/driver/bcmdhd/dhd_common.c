@@ -2167,6 +2167,12 @@ dhd_pktfilter_offload_enable(dhd_pub_t * dhd, char *arg, int enable, int master_
 	if (!arg)
 		return;
 
+#ifdef WL_VIRTUAL_APSTA
+	/* Don't drop broadcasts of SoftAP clients */
+	if (enable && (dhd->op_mode & DHD_FLAG_HOSTAP_MODE))
+		enable = FALSE;
+#endif
+
 	if (!(arg_save = MALLOC(dhd->osh, strlen(arg) + 1))) {
 		DHD_ERROR(("%s: malloc failed\n", __FUNCTION__));
 		goto fail;

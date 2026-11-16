@@ -408,6 +408,11 @@ struct ipv6_work_info_t {
 typedef struct dhd_info {
 	dhd_pub_t pub;
 	dhd_if_t *iflist[DHD_MAX_IFS]; /* for supporting multiple interfaces */
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+	struct delayed_work shared_radio_stop_work;
+	bool shared_radio_retained;
+	bool shared_radio_detaching;
+#endif
 
 	void *adapter;			/* adapter information, interrupt, fw path etc. */
 	char fw_path[PATH_MAX];		/* path to firmware image */
@@ -1608,6 +1613,10 @@ void dhd_enable_packet_filter(int value, dhd_pub_t *dhd)
 	int i;
 
 	DHD_TRACE(("%s: enter, value = %d\n", __FUNCTION__, value));
+#ifdef WL_VIRTUAL_APSTA
+	if (value && (dhd->op_mode & DHD_FLAG_HOSTAP_MODE))
+		value = 0;
+#endif
 	/* 1 - Enable packet filter, only allow unicast packet to send up */
 	/* 0 - Disable packet filter */
 	if (dhd_pkt_filter_enable && (!value ||
@@ -5081,6 +5090,81 @@ done:
 	return OSL_ERROR(bcmerror);
 }
 
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+static int dhd_stop(struct net_device *net);
+
+/* Called with RTNL held */
+static bool dhd_virtual_interface_running(dhd_info_t *dhd)
+{
+	int i;
+
+	for (i = 1; i < DHD_MAX_IFS; i++) {
+		dhd_if_t *ifp = dhd->iflist[i];
+
+		if (ifp && ifp->net && netif_running(ifp->net))
+			return true;
+	}
+	return false;
+}
+
+static bool dhd_secondary_ap_running(dhd_info_t *dhd)
+{
+	int i;
+
+	for (i = 1; i < DHD_MAX_IFS; i++) {
+		dhd_if_t *ifp = dhd->iflist[i];
+
+		if (ifp && ifp->net && netif_running(ifp->net) &&
+			ifp->net->ieee80211_ptr &&
+			ifp->net->ieee80211_ptr->iftype == NL80211_IFTYPE_AP)
+			return true;
+	}
+	return false;
+}
+
+/* Stop the radio once the last interface sharing it went down */
+static void dhd_shared_radio_stop_worker(struct work_struct *work)
+{
+	dhd_info_t *dhd = container_of(to_delayed_work(work),
+		dhd_info_t, shared_radio_stop_work);
+	struct net_device *primary;
+
+	if (READ_ONCE(dhd->shared_radio_detaching))
+		return;
+	/* dhd_detach() may wait for this worker with RTNL held */
+	if (!rtnl_trylock()) {
+		if (!READ_ONCE(dhd->shared_radio_detaching))
+			schedule_delayed_work(&dhd->shared_radio_stop_work,
+				msecs_to_jiffies(100));
+		return;
+	}
+	primary = dhd->iflist[0] ? dhd->iflist[0]->net : NULL;
+	if (!dhd->shared_radio_detaching && dhd->shared_radio_retained &&
+		primary && !netif_running(primary) &&
+		!dhd_virtual_interface_running(dhd)) {
+		dhd->shared_radio_retained = false;
+		dhd_stop(primary);
+	}
+	rtnl_unlock();
+}
+
+static int dhd_virtual_open(struct net_device *net)
+{
+	netif_start_queue(net);
+	return 0;
+}
+
+static int dhd_virtual_stop(struct net_device *net)
+{
+	dhd_info_t *dhd = DHD_DEV_INFO(net);
+
+	netif_stop_queue(net);
+	if (dhd->shared_radio_retained && !dhd->shared_radio_detaching)
+		schedule_delayed_work(&dhd->shared_radio_stop_work, 0);
+	return 0;
+}
+#endif
+
 static int
 dhd_stop_no_lock(struct net_device *net)
 {
@@ -5090,6 +5174,18 @@ dhd_stop_no_lock(struct net_device *net)
 	DHD_PERIM_LOCK(&dhd->pub);
 	HW_PRINT((WIFI_TAG"Enter: %s\n", __FUNCTION__));
 	DHD_TRACE(("%s: Enter %p\n", __FUNCTION__, net));
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+	/* Keep the radio up while the SoftAP still uses it */
+	if ((dhd->shared_radio_retained || dhd_secondary_ap_running(dhd)) &&
+		!dhd->shared_radio_detaching && dhd->pub.up &&
+		dhd_net2idx(dhd, net) == 0 && dhd_virtual_interface_running(dhd)) {
+		netif_stop_queue(net);
+		dhd->shared_radio_retained = true;
+		DHD_PERIM_UNLOCK(&dhd->pub);
+		DHD_OS_WAKE_UNLOCK(&dhd->pub);
+		return 0;
+	}
+#endif
 	if (dhd->pub.up == 0) {
 		goto exit;
 	}
@@ -5337,6 +5433,14 @@ dhd_open(struct net_device *net)
 
 	if (ifidx == 0) {
 		atomic_set(&dhd->pend_8021x_cnt, 0);
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+		if (dhd->shared_radio_retained && dhd->pub.up &&
+			dhd->pub.busstate == DHD_BUS_DATA) {
+			dhd->shared_radio_retained = false;
+			netif_start_queue(net);
+			goto exit;
+		}
+#endif
 #if defined(WL_CFG80211)
 		if (!dhd_download_fw_on_driverload) {
 			DHD_ERROR(("\n%s\n", dhd_version));
@@ -5790,6 +5894,10 @@ static struct net_device_ops dhd_ops_pri = {
 };
 
 static struct net_device_ops dhd_ops_virt = {
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+	.ndo_open = dhd_virtual_open,
+	.ndo_stop = dhd_virtual_stop,
+#endif
 	.ndo_get_stats = dhd_get_stats,
 	.ndo_do_ioctl = dhd_ioctl_entry,
 	.ndo_start_xmit = dhd_start_xmit,
@@ -6033,6 +6141,9 @@ dhd_attach(osl_t *osh, struct dhd_bus *bus, uint bus_hdrlen)
 		}
 	}
 	memset(dhd, 0, sizeof(dhd_info_t));
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+	INIT_DELAYED_WORK(&dhd->shared_radio_stop_work, dhd_shared_radio_stop_worker);
+#endif
 	dhd_state |= DHD_ATTACH_STATE_DHD_ALLOC;
 
 	dhd->unit = dhd_found + instance_base; /* do not increment dhd_found, yet */
@@ -8694,6 +8805,10 @@ void dhd_detach(dhd_pub_t *dhdp)
 	dhd = (dhd_info_t *)dhdp->info;
 	if (!dhd)
 		return;
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+	WRITE_ONCE(dhd->shared_radio_detaching, true);
+	cancel_delayed_work_sync(&dhd->shared_radio_stop_work);
+#endif
 #ifdef BCM_PCIE_UPDATE
 	dev = dhd->iflist[0]->net;
 
@@ -10931,6 +11046,12 @@ __dhd_apf_config_filter(struct net_device *ndev, uint32 filter_id,
 
 	cmd_len = sizeof(cmd);
 	buf_len = cmd_len + sizeof(*pkt_filterp);
+
+#ifdef WL_VIRTUAL_APSTA
+	/* APF drops upstream packets while SoftAP is active */
+	if (enable && (dhdp->op_mode & DHD_FLAG_HOSTAP_MODE))
+		enable = FALSE;
+#endif
 
 	kflags = in_atomic() ? GFP_ATOMIC : GFP_KERNEL;
 	buf = kzalloc(buf_len, kflags);
