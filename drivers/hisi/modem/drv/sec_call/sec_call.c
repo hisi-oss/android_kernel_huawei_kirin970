@@ -54,7 +54,11 @@
 #define sec_print_err(fmt, ...)   (printk(KERN_ERR "sec_call: %s "fmt, __FUNCTION__, ##__VA_ARGS__))
 
 #ifdef CONFIG_TZDRIVER
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+#include <emui91_legacy/teek_client_api.h>
+#else
 #include <teek_client_api.h>
+#endif
 #include <teek_client_id.h>
 
 DEFINE_MUTEX(trans_lock);

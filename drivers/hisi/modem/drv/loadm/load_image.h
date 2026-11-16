@@ -55,7 +55,11 @@ extern "C"
 #endif /* __cplusplus */
 
 #include <bsp_ipc.h>
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+#include <emui91_legacy/teek_client_api.h>
+#else
 #include <teek_client_api.h>
+#endif
 #include <teek_client_id.h>
 
 
