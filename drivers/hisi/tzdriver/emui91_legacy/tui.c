@@ -35,7 +35,7 @@
 #include "smc.h"
 #include "tc_ns_client.h"
 #include "hisi_fb.h"
-#include "libhwsecurec/securec.h"
+#include <securec.h>
 #include "tc_ns_log.h"
 #include "mailbox_mempool.h"
 #include <linux/hisi/hisi_powerkey_event.h>

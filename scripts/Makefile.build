@@ -512,6 +512,15 @@ ifdef CONFIG_LTO_CLANG
 	rm -f $@.tmp
 endif
 
+ifdef rename-text-section-to
+OBJCOPYFLAGS := --rename-section .text=$(rename-text-section-to)
+
+$(obj)/%.rename.o: $(obj)/%.o FORCE
+	$(call if_changed,objcopy)
+
+obj-y := $(patsubst %.o,%.rename.o,$(filter-out %/built-in.a, $(obj-y))) $(filter %/built-in.a, $(obj-y))
+endif
+
 # built-in.a archives are made with no symbol table or index which
 # makes them small and fast, but unable to be used by the linker.
 # scripts/link-vmlinux.sh builds an aggregate built-in.a with a symbol

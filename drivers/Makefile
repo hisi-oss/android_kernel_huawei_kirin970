@@ -186,6 +186,9 @@ obj-$(CONFIG_RAS)		+= ras/
 obj-$(CONFIG_THUNDERBOLT)	+= thunderbolt/
 obj-$(CONFIG_CORESIGHT)		+= hwtracing/coresight/
 obj-y				+= hwtracing/intel_th/
+ifeq ($(CONFIG_TZDRIVER_EMUI91_LEGACY),y)
+obj-$(CONFIG_TEE_CFC)		+= hwtracing/coresight/
+endif
 obj-$(CONFIG_STM)		+= hwtracing/stm/
 obj-$(CONFIG_ANDROID)		+= android/
 obj-$(CONFIG_NVMEM)		+= nvmem/

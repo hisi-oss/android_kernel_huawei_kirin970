@@ -10,14 +10,14 @@
 /*#define TC_DEBUG*/
 #include "teek_ns_client.h"
 #include "agent.h"
-#include "libhwsecurec/securec.h"
+#include <securec.h>
 #include "tc_ns_log.h"
 #include "smc.h"
 #include <linux/time.h>
 #include <linux/delay.h>
 
 
-extern int hisi_rpmb_ioctl_cmd(enum func_id id, enum rpmb_op_type operation,
+extern int vendor_rpmb_ioctl_cmd(enum func_id id, enum rpmb_op_type operation,
 			       struct storage_blk_ioc_rpmb_data *storage_data);
 
 typedef enum {
@@ -93,22 +93,29 @@ static struct rpmb_ctrl_t *m_rpmb_ctrl = NULL;
  * so, we MUST update to the virtual address,
  * otherwise, segment default
  */
-static void update_dataptr(struct rpmb_ctrl_t *trans_ctrl)
+static int update_dataptr(struct rpmb_ctrl_t *trans_ctrl)
 {
 	uint32_t i, offset = 0;
 	uint8_t *dst = NULL;
 
 	if (NULL == trans_ctrl)
-		return;
+		return -EINVAL;
 
 	for (i = 0; i < STORAGE_IOC_MAX_RPMB_CMD; i++) {
 		offset = trans_ctrl->args.send_ioccmd.buf_offset[i];
 		if (trans_ctrl->args.send_ioccmd.ioc_rpmb.data[i].buf) {
+			if (offset > trans_ctrl->buf_len ||
+			    trans_ctrl->args.send_ioccmd.ioc_rpmb.data[i].buf_bytes >
+				trans_ctrl->buf_len - offset ||
+			    trans_ctrl->args.send_ioccmd.ioc_rpmb.data[i].buf_bytes >
+				MAX_IOC_RPMB_BYTES)
+				return -EINVAL;
 			dst = (uint8_t *) trans_ctrl->buf_start + offset;
 			/*update the data_ptr */
 			trans_ctrl->args.send_ioccmd.ioc_rpmb.data[i].buf = dst;
 		}
 	}
+	return 0;
 }
 
 struct rpmb_agent_lock_info {
@@ -174,10 +181,10 @@ static void send_ioccmd(struct tee_agent_kernel_ops *agent_instance)
 	if (lock_flag & GET_RPMB_LOCK_MASK)
 		process_rpmb_lock(agent_instance);
 
-	ret = hisi_rpmb_ioctl_cmd(RPMB_FUNC_ID_SECURE_OS, m_rpmb_ctrl->op_type,
+	ret = vendor_rpmb_ioctl_cmd(RPMB_FUNC_ID_SECURE_OS, m_rpmb_ctrl->op_type,
 				  &m_rpmb_ctrl->args.send_ioccmd.ioc_rpmb);
 	if (ret)
-		tloge("hisi_rpmb_ioctl_cmd failed: %d\n", ret);
+		tloge("vendor_rpmb_ioctl_cmd failed: %d\n", ret);
 
 	/*TODO: if globalTask or TA in TrustedCore is crash in middle,
 	 * will never free this lock*/
@@ -324,9 +331,29 @@ static int rpmb_agent_work(struct tee_agent_kernel_ops *agent_instance)
 		return -1;
 
 	trans_ctrl = (struct rpmb_ctrl_t *)agent_instance->agent_buffer->kernel_addr;
+	if (agent_instance->agent_buffer->len < sizeof(*trans_ctrl))
+		return -EINVAL;
+	if (NULL == m_rpmb_ctrl) {
+		m_rpmb_ctrl = kzalloc(agent_instance->agent_buffer->len, GFP_KERNEL);
+		if (NULL == m_rpmb_ctrl) {
+			trans_ctrl->ret = TEEC_ERROR_OUT_OF_MEMORY;
+			return -ENOMEM;
+		}
+	}
+	rc = memcpy_s(m_rpmb_ctrl, agent_instance->agent_buffer->len,
+		      trans_ctrl, agent_instance->agent_buffer->len);
+	if (rc != EOK) {
+		trans_ctrl->ret = TEEC_ERROR_SECURITY;
+		return -EINVAL;
+	}
+	if (m_rpmb_ctrl->buf_len > agent_instance->agent_buffer->len -
+	    sizeof(*m_rpmb_ctrl)) {
+		trans_ctrl->ret = TEEC_ERROR_BAD_FORMAT;
+		return -EINVAL;
+	}
 
 	/* check crc */
-	if (0 == rpmb_check_data(trans_ctrl)) {
+	if (0 == rpmb_check_data(m_rpmb_ctrl)) {
 
 		if (m_cmd_sn != trans_ctrl->cmd_sn) {
 			if (m_cmd_sn) {
@@ -340,26 +367,11 @@ static int rpmb_agent_work(struct tee_agent_kernel_ops *agent_instance)
 			m_cmd_sn = trans_ctrl->cmd_sn;
 		}
 
-		if (NULL == m_rpmb_ctrl) {
-			m_rpmb_ctrl = kzalloc(agent_instance->agent_buffer->len, GFP_KERNEL);
-			if (NULL == m_rpmb_ctrl) {
-				tloge("memory alloc failed\n");
-				trans_ctrl->ret = TEEC_ERROR_OUT_OF_MEMORY;
-				return -1;
-			}
-
+		if (m_rpmb_ctrl->cmd == sec_send_ioccmd &&
+		    update_dataptr(m_rpmb_ctrl)) {
+			trans_ctrl->ret = TEEC_ERROR_BAD_FORMAT;
+			return -EINVAL;
 		}
-		rc = memcpy_s((void *)m_rpmb_ctrl, agent_instance->agent_buffer->len,
-			      (void *)trans_ctrl, sizeof(struct rpmb_ctrl_t) + trans_ctrl->buf_len);
-		if (EOK != rc) {
-			tloge("memcpy_s failed: 0x%x\n", rc);
-			trans_ctrl->ret = TEEC_ERROR_SECURITY;
-			kfree(m_rpmb_ctrl);
-			m_rpmb_ctrl = NULL;
-			return -1;
-		}
-
-		update_dataptr(m_rpmb_ctrl);
 
 		switch (m_rpmb_ctrl->cmd) {
 		case sec_get_devinfo:	/* stb used */
@@ -452,6 +464,12 @@ static struct tee_agent_kernel_ops rpmb_agent_ops = {
 
 int rpmb_agent_register(void)
 {
+	/* Layout covered by the secure OS CRC */
+	BUILD_BUG_ON(sizeof(struct storage_blk_ioc_data) != 24);
+	BUILD_BUG_ON(sizeof(struct rpmb_ioc) != 88);
+	BUILD_BUG_ON(offsetof(struct rpmb_ctrl_t, head_crc) != 116);
+	BUILD_BUG_ON(offsetof(struct rpmb_ctrl_t, buf_crc) != 118);
+	BUILD_BUG_ON(offsetof(struct rpmb_ctrl_t, buf_start) != 128);
 	tee_agent_kernel_register(&rpmb_agent_ops);
 
 	return 0;

@@ -1,3 +1,15 @@
+config TZDRIVER_EMUI91_LEGACY
+	bool "EMUI9 TEE driver"
+	depends on ARCH_HISI
+	default n
+	help
+	  Build the EMUI9 TEE driver instead of the newer one, for devices
+	  running the EMUI9 secure OS.
+
+if TZDRIVER_EMUI91_LEGACY
+source "drivers/hisi/tzdriver/emui91_legacy/Kconfig"
+endif
+if !TZDRIVER_EMUI91_LEGACY
 menu "TEE OS"
 
 config TZDRIVER
@@ -34,4 +46,4 @@ source  "drivers/hisi/tzdriver/tlogger/Kconfig"
 source  "drivers/hisi/tzdriver/tui/Kconfig"
 source  "drivers/hisi/tzdriver/agent_rpmb/Kconfig"
 endmenu
-
+endif
