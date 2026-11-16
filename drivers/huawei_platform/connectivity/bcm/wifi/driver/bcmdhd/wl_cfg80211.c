@@ -20356,8 +20356,27 @@ s32 wl_update_wiphybands(struct bcm_cfg80211 *cfg, bool notify)
 	}
 #endif
 
-	if (notify)
+	if (notify) {
+		/* Keep the restrictions reported by the firmware (DFS, no-IR) */
+		u32 restrictions_2g[ARRAYSIZE(__wl_2ghz_channels)];
+		u32 restrictions_5g[ARRAYSIZE(__wl_5ghz_a_channels)];
+		u32 n;
+		u32 mask = IEEE80211_CHAN_RADAR | IEEE80211_CHAN_DISABLED;
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 14, 0))
+		mask |= IEEE80211_CHAN_PASSIVE_SCAN | IEEE80211_CHAN_NO_IBSS;
+#else
+		mask |= IEEE80211_CHAN_NO_IR;
+#endif
+		for (n = 0; n < ARRAYSIZE(__wl_2ghz_channels); n++)
+			restrictions_2g[n] = __wl_2ghz_channels[n].flags & mask;
+		for (n = 0; n < ARRAYSIZE(__wl_5ghz_a_channels); n++)
+			restrictions_5g[n] = __wl_5ghz_a_channels[n].flags & mask;
 		wiphy_apply_custom_regulatory(wiphy, &brcm_regdom);
+		for (n = 0; n < ARRAYSIZE(__wl_2ghz_channels); n++)
+			__wl_2ghz_channels[n].flags |= restrictions_2g[n];
+		for (n = 0; n < ARRAYSIZE(__wl_5ghz_a_channels); n++)
+			__wl_5ghz_a_channels[n].flags |= restrictions_5g[n];
+	}
 
 	end_bands:
 		if (rollback_lock)
