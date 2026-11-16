@@ -279,7 +279,11 @@ static const struct snd_pcm_hardware audio_pcm_hardware_playback =
 		| SNDRV_PCM_INFO_MMAP
 		| SNDRV_PCM_INFO_MMAP_VALID
 		| SNDRV_PCM_INFO_PAUSE,
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	.formats          = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE,
+#else
 	.formats          = SNDRV_PCM_FMTBIT_S24_LE,
+#endif
 	.channels_min     = AUIDO_PCM_PB_MIN_CHANNELS,
 	.channels_max     = AUIDO_PCM_PB_MAX_CHANNELS,
 	.buffer_bytes_max = PCM_DMA_BUF_PLAYBACK_PRIMARY_LEN,
@@ -1297,9 +1301,20 @@ static void audio_pcm_notify_recv_proc(const void *usr_para,
 
 	switch(mail_buf.msg_type) {
 		case HI_CHN_MSG_PCM_PERIOD_ELAPSED:
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+			if (mail_size != sizeof(mail_buf)) {
+				AUDIO_LOGE("invalid legacy period message size:%u", mail_size);
+				return;
+			}
+#endif
 			print_pcm_timeout(mail_buf.msg_timestamp, "ap respond elapsed msg timeout", RESPOND_MAX_TIME);
 			start_time = (unsigned int)mailbox_get_timestamp();
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+			/* EMUI9 HiFi sends one message per elapsed period */
+			audio_pcm_isr_handle(substream, 1, false);
+#else
 			audio_pcm_isr_handle(substream, mail_buf.frame_num, (bool)mail_buf.discard);
+#endif
 			print_pcm_timeout(start_time, "ap process elapsed msg timeout", PROCESS_MAX_TIME);
 			break;
 		case HI_CHN_MSG_PCM_PERIOD_STOP:
@@ -1339,6 +1354,9 @@ static int audio_pcm_notify_hw_params(struct snd_pcm_substream *substream,
 {
 	int ret = 0;
 	struct hifi_chn_pcm_open open_msg = {0};
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	struct hifi_chn_pcm_hw_params hw_params_msg = {0};
+#endif
 	unsigned int params_value = 0;
 	unsigned int infreq_index = 0;
 	struct audio_pcm_runtime_data *prtd = substream->runtime->private_data;
@@ -1348,7 +1366,9 @@ static int audio_pcm_notify_hw_params(struct snd_pcm_substream *substream,
 	open_msg.msg_type = (unsigned short)HI_CHN_MSG_PCM_OPEN;
 	open_msg.pcm_mode = (unsigned short)substream->stream;
 	open_msg.pcm_device = (unsigned short)substream->pcm->device;
+#ifndef CONFIG_TZDRIVER_EMUI91_LEGACY
 	open_msg.is_support_low_power = (unsigned short)prtd->is_support_low_power;
+#endif
 
 	/* check channels  : mono or stereo */
 	params_value = params_channels(params);
@@ -1388,12 +1408,24 @@ static int audio_pcm_notify_hw_params(struct snd_pcm_substream *substream,
 
 	AUDIO_LOGI("device %u, mode %u, low power support %u,"
 		"channels %u, rate %u, period size %u, period count %u, format %u",
-		open_msg.pcm_device, open_msg.pcm_mode, open_msg.is_support_low_power,
+		open_msg.pcm_device, open_msg.pcm_mode, (unsigned int)prtd->is_support_low_power,
 		open_msg.config.channels, open_msg.config.rate,
 		open_msg.config.period_size, open_msg.config.period_count,
 		open_msg.config.format);
 
 	ret = audio_pcm_mailbox_send_data(&open_msg, sizeof(open_msg), 0);
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	/* EMUI9 HiFi expects the parameters in a separate HW_PARAMS message */
+	if (ret)
+		return ret;
+	hw_params_msg.msg_type = (unsigned short)HI_CHN_MSG_PCM_HW_PARAMS;
+	hw_params_msg.pcm_mode = open_msg.pcm_mode;
+	hw_params_msg.pcm_device = open_msg.pcm_device;
+	hw_params_msg.channel_num = open_msg.config.channels;
+	hw_params_msg.sample_rate = open_msg.config.rate;
+	hw_params_msg.format = open_msg.config.format;
+	ret = audio_pcm_mailbox_send_data(&hw_params_msg, sizeof(hw_params_msg), 0);
+#endif
 
 	OUT_FUNCTION;
 
