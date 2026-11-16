@@ -5204,15 +5204,6 @@ exit:
 
 	DHD_PERIM_UNLOCK(&dhd->pub);
 	DHD_OS_WAKE_UNLOCK(&dhd->pub);
-#ifdef BCM_PCIE_UPDATE
-	/* Destroy wakelock */
-	if (!dhd_download_fw_on_driverload &&
-		(dhd->dhd_state & DHD_ATTACH_STATE_WAKELOCKS_INIT)) {
-		dhd_wk_lock_stats_dump(&dhd->pub);
-		DHD_OS_WAKE_LOCK_DESTROY(dhd);
-		dhd->dhd_state &= ~DHD_ATTACH_STATE_WAKELOCKS_INIT;
-	}
-#endif
 	HW_PRINT((WIFI_TAG"Exit: %s\n", __FUNCTION__));
 
 	return 0;
@@ -5290,12 +5281,6 @@ dhd_open(struct net_device *net)
 	/* set bus to osl for linkdown checking later */
 	osl_set_bus_handle(dhd->pub.osh, dhd->pub.bus);
 #endif /* BCMPCIE */
-	/* Init wakelock */
-	if (!dhd_download_fw_on_driverload &&
-		!(dhd->dhd_state & DHD_ATTACH_STATE_WAKELOCKS_INIT)) {
-		DHD_OS_WAKE_LOCK_INIT(dhd);
-		dhd->dhd_state |= DHD_ATTACH_STATE_WAKELOCKS_INIT;
-	}
 #endif
 	DHD_ERROR(("%s enter\n", __FUNCTION__));
 #ifdef HW_WIFI_OPEN_STOP
