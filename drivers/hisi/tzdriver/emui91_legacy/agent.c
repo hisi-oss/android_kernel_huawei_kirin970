@@ -976,7 +976,9 @@ int agent_init(void)
 	INIT_LIST_HEAD(&agent_control.agent_list);
 
 	INIT_LIST_HEAD(&tee_agent_list);
+#ifdef CONFIG_TEE_EMUI91_RPMB_AGENT
 	rpmb_agent_register();
+#endif
 	tee_agent_kernel_init();
 	return 0;
 }

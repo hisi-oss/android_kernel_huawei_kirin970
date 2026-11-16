@@ -41,6 +41,8 @@
 #define TC_TIME_DEBUG(fmt, args...)
 #endif
 
+#include <linux/slab.h>
+
 #ifdef CONFIG_SECURE_EXTENSION
 #define TC_ASYNC_NOTIFY_SUPPORT
 #endif

@@ -1,5 +1,12 @@
 menu "TEE OS"
 
+config TEE_EMUI91_RPMB_AGENT
+	bool "EMUI9 RPMB agent"
+	depends on TZDRIVER=y && VENDOR_RPMB && !RPMB_REQ_LOCK_DISABLE
+	default n
+	help
+	  Serve EMUI9 secure OS RPMB requests through the vendor RPMB driver.
+
 config SECURE_EXTENSION
 	bool "security extension support"
 	default n
@@ -101,7 +108,5 @@ config HISI_SECBOOT_IMG
     default n
     help
       Macro defined for splitting modem and ap img
-
-source drivers/hisi/tzdriver/libhwsecurec/Kconfig
 
 endmenu

@@ -364,7 +364,8 @@ cfc_coresight_fixup_conn(struct cfc_coresight_drvdata *drvdata)
 	for (i = 0; i < nr_cfc_coresight_drvdata; i++) {
 		struct cfc_coresight_drvdata *d = &all_drvdata[i];
 
-		if (d == drvdata || !d->pdata)
+		if (d == drvdata || !d->pdata || !d->pdata->nr_outport ||
+		    !d->pdata->child_names || !d->pdata->child_names[0])
 			continue;
 
 		if (strncmp(drvdata->pdata->name,
@@ -376,8 +377,13 @@ cfc_coresight_fixup_conn(struct cfc_coresight_drvdata *drvdata)
 	}
 
 	/* See if drvdata is someone's parent */
+	if (!drvdata->pdata->nr_outport || !drvdata->pdata->child_names ||
+	    !drvdata->pdata->child_names[0])
+		return;
 	for (i = 0; i < nr_cfc_coresight_drvdata; i++) {
 		struct cfc_coresight_drvdata *d = &all_drvdata[i];
+		if (d == drvdata || !d->pdata)
+			continue;
 
 		if (strncmp(drvdata->pdata->child_names[0],
 			   d->pdata->name,
@@ -402,13 +408,22 @@ cfc_coresight_probe(struct amba_device *adev)
 		return NULL;
 	}
 
+	/*
+	 * Our DTs lack the CFC properties of the EMUI9 DTS:
+	 * ETR (0xec033000) is not part of the CFC route, ETB2 (0xec036000)
+	 * is owned by the TEE.
+	 */
+	if (of_device_is_compatible(np, "arm,coresight-tmc") &&
+	    res->start == 0xec033000)
+		return NULL;
+
 	if (of_property_read_bool(np, "disable-in-cfc")) {
 		dev_info(dev, "CFC_CS: device disabled in cfc\n");
 		return NULL;
 	}
 
 	pdata = of_get_coresight_platform_data(dev, np);
-	if (!pdata) {
+	if (IS_ERR_OR_NULL(pdata)) {
 		dev_err(dev, "CFC_CS: No pdata\n");
 		return NULL;
 	}
@@ -425,6 +440,12 @@ cfc_coresight_probe(struct amba_device *adev)
 
 	drvdata->used_in_tee = 0;
 	if (of_property_read_bool(np, "cfc-used-in-tee")) {
+		drvdata->ops = NULL;
+		drvdata->used_in_tee = 1;
+	}
+	if (!drvdata->used_in_tee &&
+	    of_device_is_compatible(np, "arm,coresight-tmc") &&
+	    res->start == 0xec036000) {
 		drvdata->ops = NULL;
 		drvdata->used_in_tee = 1;
 	}
@@ -455,7 +476,7 @@ static int cfc_etm4_probe(struct amba_device *adev, const struct amba_id *id)
 		drvdata->ops = &etm_ops;
 
 	cpu = drvdata->pdata->cpu;
-	if (cpu >= NR_CPUS) {
+	if (cpu < 0 || cpu >= NR_CPUS) {
 		dev_err(dev, "CFC_CS: invalid CPU in dt: %d\n", cpu);
 		return -EINVAL;
 	}

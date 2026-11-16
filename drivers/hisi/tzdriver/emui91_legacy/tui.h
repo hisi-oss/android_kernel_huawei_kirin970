@@ -2,6 +2,7 @@
 #define __TUI_H
 
 #include "tc_ns_client.h"
+#include <linux/errno.h>
 
 #define TEE_TUI_AGENT_ID    0x54554944	/* TUID */
 
@@ -169,6 +170,11 @@ int load_tui_font_file(ttf_type type, unsigned int arg);
 void do_ns_tui_release(void);
 int tui_pid_status(int pid_value);
 #else
+static inline int tui_send_event(int event, unsigned int value)
+{
+	return -EOPNOTSUPP;
+}
+
 static inline int init_tui(const struct device *dev)
 {
 	return 0;

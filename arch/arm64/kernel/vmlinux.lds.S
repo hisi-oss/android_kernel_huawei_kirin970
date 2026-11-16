@@ -142,6 +142,18 @@ SECTIONS
 	}
 
 	. = ALIGN(SEGMENT_ALIGN);
+#if defined(CONFIG_TZDRIVER_EMUI91_LEGACY) && defined(CONFIG_TEE_CFC)
+	.cfc.text : {
+		. = ALIGN(1 << CONFIG_TZDRIVER_CODE_ALIGN_SHIFT);
+		__cfc_area_start = .;
+		__cfc_audit_start = .;
+		*(.cfc.entries.text)
+		__cfc_audit_stop = .;
+		*(.cfc.text)
+		. = ALIGN(1 << CONFIG_TZDRIVER_CODE_ALIGN_SHIFT);
+		__cfc_area_stop = .;
+	}
+#endif
 	_etext = .;			/* End of text section */
 
 	RO_DATA(PAGE_SIZE)		/* everything from this point to     */
@@ -154,6 +166,14 @@ SECTIONS
 #endif
 	EXCEPTION_TABLE(8)		/* __init_begin will be marked RO NX */
 	NOTES
+#if defined(CONFIG_TZDRIVER_EMUI91_LEGACY) && defined(CONFIG_TEE_CFC)
+	.cfc.data : {
+		. = ALIGN(PAGE_SIZE);
+		__cfc_rules_start = .;
+		*(.cfc.auditrules)
+		__cfc_rules_stop = .;
+	}
+#endif
 
 	. = ALIGN(SEGMENT_ALIGN);
 	__init_begin = .;
