@@ -191,8 +191,10 @@ struct hifi_pcm_config
 struct hifi_chn_pcm_open
 {
 	HI_CHN_COMMON
+#ifndef CONFIG_TZDRIVER_EMUI91_LEGACY
 	unsigned short is_support_low_power;
 	unsigned short reserved2;
+#endif
 	struct hifi_pcm_config config;
 };
 
@@ -252,8 +254,10 @@ struct hifi_chn_pcm_period_elapsed
 	unsigned int substream_l32;  /* 通道SubStream对象的地址 */
 	unsigned int substream_h32;  /* 通道SubStream对象的地址 */
 	unsigned int msg_timestamp;
+#ifndef CONFIG_TZDRIVER_EMUI91_LEGACY
 	unsigned short frame_num;
 	unsigned short discard;
+#endif
 };
 
 #ifdef CONFIG_HIFI_MEMORY_15M
