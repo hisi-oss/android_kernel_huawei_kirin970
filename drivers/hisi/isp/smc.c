@@ -8,6 +8,40 @@
 #include <securec.h>
 #include <bl31_smc.h>
 
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+/* EMUI9 BL31 ISP service IDs */
+#undef ISP_FN_SET_PARAMS
+#undef ISP_FN_PARAMS_DUMP
+#undef ISP_FN_ISPCPU_NS_DUMP
+#undef ISP_FN_ISP_INIT
+#undef ISP_FN_ISP_EXIT
+#undef ISP_FN_ISPCPU_INIT
+#undef ISP_FN_ISPCPU_EXIT
+#undef ISP_FN_ISPCPU_MAP
+#undef ISP_FN_ISPCPU_UNMAP
+#undef ISP_FN_SET_NONSEC
+#undef ISP_FN_DISRESET_ISPCPU
+#undef ISP_FN_ISPSMMU_NS_INIT
+#undef ISP_FN_GET_ISPCPU_IDLE
+#undef ISP_FN_ISPTOP_PU
+#undef ISP_FN_ISPTOP_PD
+#define ISP_FN_SET_PARAMS       0xC500AB00
+#define ISP_FN_PARAMS_DUMP      0xC500AB01
+#define ISP_FN_ISPCPU_NS_DUMP   0xC500AB02
+#define ISP_FN_ISP_INIT         0xC500AB11
+#define ISP_FN_ISP_EXIT         0xC500AB12
+#define ISP_FN_ISPCPU_INIT      0xC500AB22
+#define ISP_FN_ISPCPU_EXIT      0xC500AB23
+#define ISP_FN_ISPCPU_MAP       0xC500AB24
+#define ISP_FN_ISPCPU_UNMAP     0xC500AB25
+#define ISP_FN_SET_NONSEC       0xC500AB26
+#define ISP_FN_DISRESET_ISPCPU  0xC500AB27
+#define ISP_FN_ISPSMMU_NS_INIT  0xC500AB28
+#define ISP_FN_GET_ISPCPU_IDLE  0xC500AB29
+#define ISP_FN_ISPTOP_PU        0xC500AB30
+#define ISP_FN_ISPTOP_PD        0xC500AB31
+#endif
+
 noinline int atfd_isp_service_isp_smc(u64 _funcid,
 				u64 _arg0, u64 _arg1, u64 _arg2)
 {
