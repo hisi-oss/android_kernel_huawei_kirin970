@@ -2035,8 +2035,17 @@ wl_cfg80211_add_virtual_iface(struct wiphy *wiphy,
 		wlif_type = WL_P2P_IF_CLIENT;
 		mode = WL_MODE_BSS;
 		break;
-	case NL80211_IFTYPE_P2P_GO:
 	case NL80211_IFTYPE_AP:
+#if defined(BRCM_RSDB) && defined(WL_VIRTUAL_APSTA)
+		/* Use a generic secondary AP BSS instead of a P2P GO */
+		if (cfg->bss_cfgdev)
+			return ERR_PTR(-EBUSY);
+		new_cfgdev = wl_cfg80211_create_iface(wiphy,
+			NL80211_IFTYPE_AP, NULL, name);
+		return new_cfgdev ? new_cfgdev : ERR_PTR(-ENODEV);
+#endif
+		/* fall through */
+	case NL80211_IFTYPE_P2P_GO:
 		wlif_type = WL_P2P_IF_GO;
 		mode = WL_MODE_AP;
 		break;
@@ -5159,6 +5168,9 @@ wl_cfg80211_create_iface(struct wiphy *wiphy,
 		 */
 		memcpy(addr, primary_ndev->dev_addr, ETH_ALEN);
 		addr[0] |= 0x02;
+		/* The primary MAC may already be locally administered */
+		if (!memcmp(addr, primary_ndev->dev_addr, ETH_ALEN))
+			addr[ETH_ALEN - 1] ^= 0x01;
 	} else {
 		/* Use the application provided mac address (if any) */
 		memcpy(addr, mac_addr, ETH_ALEN);
@@ -5197,7 +5209,7 @@ wl_cfg80211_create_iface(struct wiphy *wiphy,
 	 * Intialize the firmware I/F.
 	 */
 	ret = wl_cfg80211_interface_ops(cfg, primary_ndev, bsscfg_idx,
-		NL80211_IFTYPE_STATION, 0, addr);
+		iface_type, 0, addr);
 	if (ret == BCME_UNSUPPORTED) {
 		/* Use bssidx 1 by default */
 		bsscfg_idx = 1;
@@ -11101,7 +11113,32 @@ wl_cfg80211_bcn_bringup_ap(
 		}
 #endif
 #ifdef DISABLE_11H_SOFTAP
-		err = wldev_ioctl(dev, WLC_SET_SPECT_MANAGMENT, &spect, sizeof(s32), true);
+		err = wldev_ioctl(dev, WLC_GET_SPECT_MANAGMENT, &spect, sizeof(s32), false);
+		if (err < 0) {
+			WL_ERR(("GET SPECT_MANAGMENT error %d\n", err));
+			goto exit;
+		}
+		/* 11h is radio wide: a secondary AP must not disable it for the STA */
+		if (dtoh32(spect) != 0 && bssidx == 0) {
+			spect = 0;
+			err = wldev_ioctl(dev, WLC_SET_SPECT_MANAGMENT,
+				&spect, sizeof(s32), true);
+			/* The ioctl needs the firmware down, which RSDB leaves up */
+			if (err == BCME_NOTDOWN &&
+				!wl_get_drv_status_all(cfg, CONNECTED) &&
+				!wl_get_drv_status_all(cfg, AP_CREATED)) {
+				s32 up_err;
+
+				err = wldev_ioctl(dev, WLC_DOWN, &ap, sizeof(s32), true);
+				if (err < 0)
+					goto exit;
+				err = wldev_ioctl(dev, WLC_SET_SPECT_MANAGMENT,
+					&spect, sizeof(s32), true);
+				up_err = wldev_ioctl(dev, WLC_UP, &ap, sizeof(s32), true);
+				if (err == BCME_OK)
+					err = up_err;
+			}
+		}
 		if (err < 0) {
 			WL_ERR(("SET SPECT_MANAGMENT error %d\n", err));
 			goto exit;
@@ -11843,6 +11880,12 @@ wl_cfg80211_start_ap(
 		(dev == ((struct net_device *)cfgdev_to_ndev(cfg->bss_cfgdev)))) {
 		WL_DBG(("Start AP req on iface: %s \n", dev->name));
 		dev_role = NL80211_IFTYPE_AP;
+#ifdef WL_VIRTUAL_APSTA
+		/* Not set by change_virtual_iface for a directly created AP */
+		if (dev != bcmcfg_to_prmry_ndev(cfg) &&
+			!wl_get_drv_status(cfg, AP_CREATED, dev))
+			wl_set_drv_status(cfg, AP_CREATING, dev);
+#endif
 #endif
 	}
 #if defined(WL_ENABLE_P2P_IF)
@@ -11882,6 +11925,13 @@ wl_cfg80211_start_ap(
 		dev_role = NL80211_IFTYPE_P2P_GO;
 	} else if (dev_role == NL80211_IFTYPE_AP) {
 		dhd->op_mode |= DHD_FLAG_HOSTAP_MODE;
+#if defined(WL_VIRTUAL_APSTA) && defined(BCM_APF)
+		err = dhd_dev_apf_disable_filter(bcmcfg_to_prmry_ndev(cfg));
+		if (err) {
+			WL_ERR(("Disable STA APF for SoftAP failed %d\n", err));
+			goto fail;
+		}
+#endif
 		/*
 		 * Enabling Softap is causing issues with STA NDO operations
 		 * as NDO is not interface specific. So disable NDO while
@@ -11898,10 +11948,14 @@ wl_cfg80211_start_ap(
 
 #ifdef PKT_FILTER_SUPPORT
 		/* Disable packet filter */
+#ifdef WL_VIRTUAL_APSTA
+		dhd_enable_packet_filter(0, dhd);
+#else
 		if (dhd->early_suspended) {
 			WL_ERR(("Disable pkt_filter\n"));
 			dhd_enable_packet_filter(0, dhd);
 		}
+#endif
 #endif /* PKT_FILTER_SUPPORT */
 #ifdef ARP_OFFLOAD_SUPPORT
 		/* IF SoftAP is enabled, disable arpoe */
@@ -11929,7 +11983,7 @@ wl_cfg80211_start_ap(
 #if ((LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0)) && !defined(WL_COMPAT_WIRELESS))
 	if ((err = wl_cfg80211_set_channel(wiphy, dev,
 		dev->ieee80211_ptr->preset_chandef.chan,
-		NL80211_CHAN_HT20) < 0)) {
+		NL80211_CHAN_HT20)) < 0) {
 		WL_ERR(("Set channel failed \n"));
 		goto fail;
 	}
@@ -12038,6 +12092,10 @@ fail:
 #ifdef  BRCM_RSDB
 		if (dev_role == NL80211_IFTYPE_AP) {
 			dhd->op_mode &= ~DHD_FLAG_HOSTAP_MODE;
+#if defined(WL_VIRTUAL_APSTA) && defined(BCM_APF)
+			if (dhd->in_suspend)
+				dhd_dev_apf_enable_filter(bcmcfg_to_prmry_ndev(cfg));
+#endif
 
 #ifdef PKT_FILTER_SUPPORT
 			/* Enable packet filter */
@@ -12288,6 +12346,14 @@ exit:
 	if (dev_role == NL80211_IFTYPE_AP) {
 		/* clear the AP mode */
 		dhd->op_mode &= ~DHD_FLAG_HOSTAP_MODE;
+#if defined(WL_VIRTUAL_APSTA) && defined(PKT_FILTER_SUPPORT)
+		if (dhd->early_suspended)
+			dhd_enable_packet_filter(1, dhd);
+#endif
+#if defined(WL_VIRTUAL_APSTA) && defined(BCM_APF)
+		if (dhd->in_suspend)
+			dhd_dev_apf_enable_filter(bcmcfg_to_prmry_ndev(cfg));
+#endif
 	}
 	return err;
 }
