@@ -253,6 +253,15 @@ config EFI_PARTITION
 	  Say Y here if you would like to use hard disks under Linux which
 	  were partitioned using EFI GPT.
 
+config EFI_PARTITION_EMUI91_NAMES
+	bool "Strip _a suffix from GPT partition names (EMUI9)"
+	depends on EFI_PARTITION
+	default n
+	help
+	  EMUI9 Kirin970 firmware labels its non-A/B partitions with an "_a"
+	  suffix and expects the kernel to strip it, like the stock kernel does.
+	  Do not enable this on A/B devices.
+
 config SYSV68_PARTITION
 	bool "SYSV68 partition table support" if PARTITION_ADVANCED
 	default y if VME
