@@ -2630,8 +2630,11 @@ static int wl_cfgvendor_set_country(struct wiphy *wiphy,
 		type = nla_type(iter);
 		switch (type) {
 			case ANDR_WIFI_ATTRIBUTE_COUNTRY:
-				memcpy(country_code, nla_data(iter),
-					MIN(nla_len(iter), WLC_CNTRY_BUF_SZ));
+			/* Newer Android HALs use attribute 5 for the country code */
+			case 5:
+				if (nla_len(iter) < 2 || nla_len(iter) > 3)
+					return -EINVAL;
+				memcpy(country_code, nla_data(iter), 2);
 				break;
 			default:
 				WL_ERR(("Unknown type: %d\n", type));
