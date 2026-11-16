@@ -68,8 +68,13 @@
 #define RPMB_SVC_REQUEST_ADDR		0xc600FF04
 #define RPMB_SVC_SET_KEY		0xc600FF05
 #define RPMB_SVC_REQUEST_DONE		0xc600FF06
+#ifdef CONFIG_RPMB_EMUI91
+#define RPMB_SVC_MULTI_KEY_STATUS	0xc600FFFB
+#define RPMB_SVC_GET_DEV_VER		0xc600FFFC
+#else
 #define RPMB_SVC_MULTI_KEY_STATUS	0xc600FF07
 #define RPMB_SVC_GET_DEV_VER		0xc600FF08
+#endif
 
 #define RPMB_SVC_SECURE_OS_INFO 0x8600FF10
 
@@ -213,12 +218,14 @@ enum general_request_state {
 };
 
 struct rpmb_request {
+#ifndef CONFIG_RPMB_EMUI91
 	enum general_request_state general_state;
 	uint16_t key_frame_status;
 	uint16_t key_status;
 	uint16_t rpmb_request_status;
 	uint16_t rpmb_exception_status;
 	enum rpmb_version dev_ver;
+#endif
 
 	struct rpmb_frame frame[MAX_RPMB_FRAME];
 	unsigned char hmac_buf[MAX_HAMC_BUF_SZ];
@@ -226,10 +233,34 @@ struct rpmb_request {
 	struct rpmb_frame key_frame;
 	struct rpmb_frame error_frame;
 	struct request_info info;
+#ifdef CONFIG_RPMB_EMUI91
+	uint16_t key_frame_status;
+	uint16_t rpmb_request_status;
+	uint16_t rpmb_exception_status;
+	enum rpmb_version dev_ver;
+	struct {
+		uint64_t partition_size;
+		uint64_t result;
+		uint64_t test_time;
+		uint64_t test_hisee_atf_read_time;
+		uint64_t test_hisee_atf_write_time;
+		uint64_t test_hisee_atf_counter_time;
+		uint32_t key_num;
+		uint32_t func_id;
+		uint16_t start;
+		uint16_t block_count;
+		uint16_t write_value;
+		uint16_t read_check;
+		uint8_t capability_times;
+		uint8_t multi_region_num;
+		uint8_t partition_id;
+	} rpmb_debug;
+#else
 	uint64_t rpmb_atf_start_time;
 	uint64_t rpmb_atf_end_time;
 #ifdef CONFIG_HISI_DEBUG_FS
 	struct _rpmb_debug rpmb_debug;
+#endif
 #endif
 };
 

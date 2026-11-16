@@ -7,6 +7,13 @@ config VENDOR_RPMB
 	help
 	   config rpmb driver
 
+config RPMB_EMUI91
+	bool "EMUI9 BL31 RPMB ABI"
+	depends on VENDOR_RPMB && TZDRIVER_EMUI91_LEGACY
+	default n
+	help
+	  Use the SMC IDs and shared request layout of the EMUI9 BL31.
+
 config RPMB_MMC
 	bool "rpmb mmc"
 	depends on VENDOR_RPMB && ZODIAC_MMC
