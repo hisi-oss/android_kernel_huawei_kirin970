@@ -38,6 +38,7 @@
 #include <linux/hrtimer.h>
 #include <linux/err.h>
 #include <linux/mutex.h>
+#include <linux/kref.h>
 #include <linux/clk.h>
 #include <linux/pm_wakeup.h>
 #include <linux/of.h>
@@ -70,6 +71,61 @@ static struct i2c_client *client_temp;
 static struct wakeup_source vib_wakelock;
 static struct drv2605_pdata *pdata;
 static struct drv2605_data *data;
+/*
+ * Serializes submitters and cancellation, never taken by workers.
+ * Lock order: sequence_lock -> cancel/drain workers -> data->lock
+ */
+static DEFINE_MUTEX(sequence_lock);
+/* Protects the singleton globals against bind/unbind */
+static DEFINE_MUTEX(bind_lock);
+
+#define DRV2605_PM_RETRIES 3
+#define DRV2605_PM_RETRY_MS 100
+#define DRV2605_PM_RECOVERY_MS 1000
+
+static void drv2605_set_ready(struct drv2605_data *vib, bool ready)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&vib->request_lock, flags);
+	WRITE_ONCE(vib->ready, ready);
+	spin_unlock_irqrestore(&vib->request_lock, flags);
+}
+
+static void drv2605_set_rtp_owned(struct drv2605_data *vib, bool owned)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&vib->request_lock, flags);
+	WRITE_ONCE(vib->rtp_owned, owned);
+	spin_unlock_irqrestore(&vib->request_lock, flags);
+}
+
+static void drv2605_set_rtp_transition(struct drv2605_data *vib, bool active)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&vib->request_lock, flags);
+	WRITE_ONCE(vib->rtp_transition, active);
+	spin_unlock_irqrestore(&vib->request_lock, flags);
+}
+
+static void drv2605_data_release(struct kref *ref)
+{
+	struct drv2605_data *vib =
+		container_of(ref, struct drv2605_data, refs);
+
+	mutex_destroy(&vib->lock);
+	kfree(vib);
+}
+
+/* Caller holds data->lock */
+static void drv2605_record_error(int ret)
+{
+	lockdep_assert_held(&data->lock);
+	if (ret < 0 && !data->io_error)
+		data->io_error = ret;
+}
 
 static char g_effect_bank = EFFECT_LIBRARY;
 static bool vibrator_is_playing;
@@ -285,6 +341,7 @@ static void drv2605_i2c_write(struct i2c_client *client,
 	}
 
 	ret = i2c_smbus_write_byte_data(client, reg_address, reg_val);
+	drv2605_record_error(ret);
 	if (ret < 0)
 		dev_err(&client_temp->dev,
 			"%s:i2c wirte fail, data = %u, %u\n",
@@ -309,6 +366,7 @@ static void drv2605_write_reg_val(struct i2c_client *client,
 
 	for (i = 0; i < size; i = i + 2) {
 		ret = i2c_smbus_write_byte_data(client, data[i], data[i + 1]);
+		drv2605_record_error(ret);
 		if (ret < 0)
 			dev_err(&client_temp->dev,
 				"%s:i2c wirte fail, data = %u, %u\n",
@@ -338,6 +396,7 @@ static int drv2605_read_reg(struct i2c_client *client, uint8_t reg)
 	}
 
 	ret = i2c_smbus_read_byte_data(client, reg);
+	drv2605_record_error(ret);
 	if (ret < 0)
 		dev_err(&client_temp->dev,
 			"%s:read i2c error reg = %u, ret = %d\n",
@@ -347,14 +406,21 @@ static int drv2605_read_reg(struct i2c_client *client, uint8_t reg)
 
 static void drv2605_poll_go_bit(struct i2c_client *client)
 {
+	unsigned long deadline = jiffies + msecs_to_jiffies(MAX_TIMEOUT);
 	if (client == NULL) {
 		dev_err(&client_temp->dev, "%s:NULL point\n", __func__);
 		return;
 	}
 
-	while (drv2605_read_reg(client, GO_REG) == GO)
+	while (drv2605_read_reg(client, GO_REG) == GO) {
+		if (time_after_eq(jiffies, deadline)) {
+			drv2605_record_error(-ETIMEDOUT);
+			drv2605_set_go_bit(client, STOP);
+			break;
+		}
 		schedule_timeout_interruptible(
 			msecs_to_jiffies(GO_BIT_POLL_INTERVAL));
+	}
 }
 
 static void drv2605_select_library(struct i2c_client *client, uint8_t lib)
@@ -383,7 +449,7 @@ static void drv2605_set_rtp_val(struct i2c_client *client, uint8_t value)
 	if (value == 0) {
 		vibra_jef = jiffies - g_vibra_time_jef;
 		g_vibra_time = jiffies_to_msecs(vibra_jef);
-		time_dif = g_enable_time - g_vibra_time;
+		time_dif = READ_ONCE(g_enable_time) - g_vibra_time;
 		if ((time_dif > 0) && (time_dif < MAX_TIME_DIFF))
 			msleep(time_dif);
 		dev_info(&client->dev,
@@ -401,6 +467,7 @@ static void drv2605_set_waveform_sequence(struct i2c_client *client,
 					  uint8_t *seq, uint32_t size)
 {
 	uint8_t data[WAVEFORM_SEQUENCER_MAX + 1] = {0};
+	int ret;
 
 	if (client == NULL || seq == NULL) {
 		dev_err(&client_temp->dev, "%s:NULL point\n", __func__);
@@ -413,7 +480,9 @@ static void drv2605_set_waveform_sequence(struct i2c_client *client,
 	}
 	data[0] = WAVEFORM_SEQUENCER_REG;
 	memcpy(&(data[1]), seq, size); // seq copy to data 1~8
-	i2c_master_send(client, data, sizeof(data));
+	ret = i2c_master_send(client, data, sizeof(data));
+	drv2605_record_error(ret < 0 ? ret :
+			    (ret == sizeof(data) ? 0 : -EIO));
 }
 
 static void drv2605_change_mode(struct i2c_client *client, uint8_t mode)
@@ -588,12 +657,80 @@ static void vibrator_off(struct drv2605_data *data)
 	dev_info(&(data->client->dev), "drv2605 off!");
 }
 
-static void vibrator_on(struct drv2605_data *dara)
+static int drv2605_quiesce_hardware(struct drv2605_data *vib)
+{
+	lockdep_assert_held(&vib->lock);
+	vib->io_error = 0;
+	drv2605_set_go_bit(vib->client, STOP);
+	drv2605_i2c_write(vib->client, REAL_TIME_PLAYBACK_REG, 0);
+	msleep(25);
+	drv2605_change_mode(vib->client, MODE_STANDBY);
+	vibrator_is_playing = false;
+	vibrator_shake = 0;
+	return vib->io_error;
+}
+
+/* Caller holds sequence_lock */
+static void drv2605_queue_pm_recovery(struct drv2605_data *vib)
+{
+	lockdep_assert_held(&sequence_lock);
+	if (!vib->removed && !vib->pm_paused && vib->pm_fault &&
+	    vib->pm_retries &&
+	    time_before(jiffies, vib->pm_recovery_deadline))
+		schedule_delayed_work(&vib->pm_recover_work,
+				     msecs_to_jiffies(DRV2605_PM_RETRY_MS));
+}
+
+static void drv2605_arm_pm_recovery(struct drv2605_data *vib)
+{
+	lockdep_assert_held(&sequence_lock);
+	vib->pm_retries = DRV2605_PM_RETRIES;
+	vib->pm_recovery_deadline =
+		jiffies + msecs_to_jiffies(DRV2605_PM_RECOVERY_MS);
+	drv2605_queue_pm_recovery(vib);
+}
+
+/* Caller holds sequence_lock and data->lock */
+static void drv2605_finish_pm_recovery(struct drv2605_data *vib)
+{
+	lockdep_assert_held(&sequence_lock);
+	lockdep_assert_held(&vib->lock);
+	vib->pm_fault = false;
+	vib->pm_retries = 0;
+	drv2605_set_rtp_owned(vib, false);
+	drv2605_set_ready(vib, true);
+}
+
+static void drv2605_pm_recover(struct work_struct *work)
+{
+	struct drv2605_data *vib = container_of(to_delayed_work(work),
+					struct drv2605_data, pm_recover_work);
+	int ret;
+
+	mutex_lock(&sequence_lock);
+	if (vib->removed || vib->pm_paused || !vib->pm_fault ||
+	    !vib->pm_retries ||
+	    time_after_eq(jiffies, vib->pm_recovery_deadline))
+		goto out;
+	vib->pm_retries--;
+	mutex_lock(&vib->lock);
+	ret = drv2605_quiesce_hardware(vib);
+	if (!ret)
+		drv2605_finish_pm_recovery(vib);
+	mutex_unlock(&vib->lock);
+	if (ret)
+		drv2605_queue_pm_recovery(vib);
+out:
+	mutex_unlock(&sequence_lock);
+}
+
+static void drv2605_start_rtp(struct drv2605_data *data, u8 strength)
 {
 	int ret;
 
 	drv2605_change_mode(data->client, MODE_DEVICE_READY);
 	udelay(1000); // delay 1ms for mode ok
+	/* Stock behaviour: restore the NV calibration on first start */
 	if (!vib_init_calibdata) {
 		ret = save_vibrator_calib_value_to_reg();
 		if (ret != 0)
@@ -605,16 +742,22 @@ static void vibrator_on(struct drv2605_data *dara)
 	ret = drv2605_read_reg(data->client, MODE_REG);
 	if ((ret & DRV260X_MODE_MASK) != MODE_REAL_TIME_PLAYBACK) {
 		vibrator_shake = 1;
-		drv2605_set_rtp_val(data->client, rtp_strength);
+		drv2605_set_rtp_val(data->client, strength);
 		drv2605_change_mode(data->client, MODE_REAL_TIME_PLAYBACK);
 		vibrator_is_playing = true;
 	}
+}
+
+static void vibrator_on(struct drv2605_data *data)
+{
+	drv2605_start_rtp(data, rtp_strength);
 }
 
 static void vibrator_enable(struct led_classdev *dev, enum led_brightness value)
 {
 	struct drv2605_data *data = NULL;
 	unsigned long enable_time;
+	unsigned long flags;
 
 	if (dev == NULL || value < 0) {
 		pr_err("%s: invalid data", __func__);
@@ -626,17 +769,25 @@ static void vibrator_enable(struct led_classdev *dev, enum led_brightness value)
 		pr_err("%s: vibrator data is NULL\n", __func__);
 		return;
 	}
-	data->value = value;
-	dev_info(&(data->client->dev), "value: %d\n", data->value);
+	spin_lock_irqsave(&data->request_lock, flags);
+	if (!READ_ONCE(data->ready) || READ_ONCE(data->rtp_owned) ||
+	    READ_ONCE(data->rtp_transition)) {
+		spin_unlock_irqrestore(&data->request_lock, flags);
+		return;
+	}
+	WRITE_ONCE(data->value, value);
+	if (!value)
+		WRITE_ONCE(data->should_stop, YES);
 
 	if (value > 0) {
 		g_enable_time_jef = jiffies; // start vibra time
 	} else {
 		enable_time = jiffies - g_enable_time_jef;
-		g_enable_time = jiffies_to_msecs(enable_time);
+		WRITE_ONCE(g_enable_time, jiffies_to_msecs(enable_time));
 	}
 
 	schedule_work(&data->work_enable);
+	spin_unlock_irqrestore(&data->request_lock, flags);
 }
 
 static void vibrator_work(struct work_struct *work)
@@ -649,7 +800,10 @@ static void vibrator_work(struct work_struct *work)
 		return;
 	}
 
-	vibrator_off(data);
+	mutex_lock(&data->lock);
+	if (!READ_ONCE(data->removed))
+		vibrator_off(data);
+	mutex_unlock(&data->lock);
 }
 
 static void vibrator_work_enable(struct work_struct *work)
@@ -662,21 +816,27 @@ static void vibrator_work_enable(struct work_struct *work)
 		pr_err("%s: vibrator data is NULL\n", __func__);
 		return;
 	}
-	value = (uint8_t)data->value;
-
 	mutex_lock(&data->lock);
+	if (!READ_ONCE(data->ready))
+		goto out;
+	if (READ_ONCE(data->rtp_owned) || READ_ONCE(data->rtp_transition))
+		goto out;
+	data->io_error = 0;
+	value = (uint8_t)READ_ONCE(data->value);
 
 	if (value > 0)
 		vibrator_on(data);
 	else
 		vibrator_off(data);
 
+out:
 	mutex_unlock(&data->lock);
 }
 
 static void play_effect(struct work_struct *work)
 {
 	struct drv2605_data *data = NULL;
+	unsigned long deadline = jiffies + msecs_to_jiffies(MAX_TIMEOUT);
 
 	data = container_of(work, struct drv2605_data, work_play_eff);
 	if (data == NULL) {
@@ -684,6 +844,11 @@ static void play_effect(struct work_struct *work)
 		return;
 	}
 
+	mutex_lock(&data->lock);
+	if (!READ_ONCE(data->ready) ||
+	    READ_ONCE(data->should_stop) == YES)
+		goto out;
+	data->io_error = 0;
 	vibrator_shake = 1;
 	switch_set_state(&data->sw_dev, SW_STATE_SEQUENCE_PLAYBACK);
 	drv2605_change_mode(data->client, MODE_DEVICE_READY);
@@ -694,17 +859,213 @@ static void play_effect(struct work_struct *work)
 	drv2605_set_go_bit(data->client, GO);
 
 	while ((drv2605_read_reg(data->client, GO_REG) == GO) &&
-		(!data->should_stop))
+		(!READ_ONCE(data->should_stop)) &&
+		time_before(jiffies, deadline))
 		schedule_timeout_interruptible(
 			msecs_to_jiffies(GO_BIT_POLL_INTERVAL));
 
-	if (data->should_stop == YES)
-		drv2605_set_go_bit(data->client, STOP);
+	drv2605_set_go_bit(data->client, STOP);
 
 	drv2605_change_mode(data->client, MODE_STANDBY);
 	switch_set_state(&data->sw_dev, SW_STATE_IDLE);
 	vibrator_is_playing = false;
 	vibrator_shake = 0;
+out:
+	mutex_unlock(&data->lock);
+}
+
+/* Caller holds sequence_lock, but not data->lock */
+static void drv2605_cancel_sequence(struct drv2605_data *data)
+{
+	WRITE_ONCE(data->should_stop, YES);
+	cancel_work_sync(&data->work_play_eff);
+	cancel_work_sync(&data->work);
+}
+
+/* While rtp_owned is set, LED and factory/cdev requests are rejected */
+static bool drv2605_rtp_config_matches(struct drv2605_data *vib)
+{
+	int control = drv2605_read_reg(vib->client, CONTROL3_REG);
+	int feedback = drv2605_read_reg(vib->client, FEEDBACK_CONTROL_REG);
+	int rated = drv2605_read_reg(vib->client, RATED_VOLTAGE_REG);
+	int clamp = drv2605_read_reg(vib->client, OVERDRIVE_CLAMP_VOLTAGE_REG);
+
+	/* Stock CONTROL3 (0xa0) selects signed RTP data */
+	return !vib->io_error && control == 0xa0 && (feedback & 0x80) &&
+		rated == (u8)pdata->lra_rated_voltage &&
+		clamp == (u8)pdata->lra_overdriver_voltage;
+}
+
+static void drv2605_rtp_timeout(struct work_struct *work)
+{
+	struct drv2605_data *vib = container_of(to_delayed_work(work),
+					struct drv2605_data, rtp_stop_work);
+
+	mutex_lock(&vib->lock);
+	if (READ_ONCE(vib->rtp_owned)) {
+		if (!drv2605_quiesce_hardware(vib))
+			drv2605_set_rtp_owned(vib, false);
+	}
+	mutex_unlock(&vib->lock);
+}
+
+static ssize_t rtp_v1_show(struct device *dev,
+			 struct device_attribute *attr, char *buf)
+{
+	ssize_t ret;
+
+	mutex_lock(&sequence_lock);
+	if (!data || !data->ready)
+		ret = -ENODEV;
+	else if (!data->rtp_supported)
+		ret = -EOPNOTSUPP;
+	else
+		ret = scnprintf(buf, PAGE_SIZE, "2 %u %u\n",
+				data->rtp_max, (unsigned int)MAX_TIMEOUT);
+	mutex_unlock(&sequence_lock);
+	return ret;
+}
+
+/*
+ * Commands: "on <ms>", "amp <1..255>", "off", "pulse <ms> <1..255>"
+ * and "recover" (stop only, after a failed suspend).
+ */
+static ssize_t rtp_v1_store(struct device *dev,
+			  struct device_attribute *attr,
+			  const char *buf, size_t count)
+{
+	char command[32], *argument, *amplitude_argument;
+	unsigned int value = 0, amplitude = 255;
+	int ret = 0, mode;
+	u8 level;
+	bool on, off, amp, recover;
+
+	if (!count || count >= sizeof(command) || memchr(buf, '\0', count))
+		return -EINVAL;
+	memcpy(command, buf, count);
+	command[count] = '\0';
+	argument = strchr(command, ' ');
+	if (argument) {
+		*argument++ = '\0';
+		if (!strcmp(command, "pulse")) {
+			amplitude_argument = strchr(argument, ' ');
+			if (!amplitude_argument)
+				return -EINVAL;
+			*amplitude_argument++ = '\0';
+			if (kstrtouint(strim(amplitude_argument), 10, &amplitude) ||
+			    !amplitude || amplitude > 255)
+				return -EINVAL;
+		}
+		if (kstrtouint(strim(argument), 10, &value))
+			return -EINVAL;
+	}
+	on = argument && (!strcmp(command, "on") ||
+			 !strcmp(command, "pulse")) &&
+		value > 0 && value <= MAX_TIMEOUT;
+	amp = argument && !strcmp(command, "amp") &&
+		value > 0 && value <= 255;
+	off = !argument && sysfs_streq(command, "off");
+	recover = !argument && sysfs_streq(command, "recover");
+	if (!on && !amp && !off && !recover)
+		return -EINVAL;
+
+	mutex_lock(&sequence_lock);
+	if (data && data->pm_fault && off)
+		recover = true;
+	if (!data || data->removed || data->pm_paused ||
+	    (!data->ready && !recover)) {
+		ret = -ENODEV;
+		goto out;
+	}
+	if (recover) {
+		if (!data->pm_fault) {
+			ret = -EINVAL;
+			goto out;
+		}
+		mutex_lock(&data->lock);
+		ret = drv2605_quiesce_hardware(data);
+		if (!ret)
+			drv2605_finish_pm_recovery(data);
+		mutex_unlock(&data->lock);
+		if (ret)
+			drv2605_arm_pm_recovery(data);
+		goto out;
+	}
+	if (!data->rtp_supported) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
+
+	if (on || off) {
+		/* Gate submitters before draining the workers */
+		drv2605_set_rtp_transition(data, true);
+		cancel_delayed_work_sync(&data->rtp_stop_work);
+		drv2605_cancel_sequence(data);
+		cancel_work_sync(&data->work_enable);
+		drv2605_set_rtp_owned(data, true);
+	}
+	mutex_lock(&data->lock);
+	data->io_error = 0;
+	if (off) {
+		ret = drv2605_quiesce_hardware(data);
+		if (!ret)
+			drv2605_set_rtp_owned(data, false);
+		else
+			schedule_delayed_work(&data->rtp_stop_work,
+					     msecs_to_jiffies(MAX_TIMEOUT));
+	} else if (on) {
+		ret = drv2605_quiesce_hardware(data);
+		if (!ret && !drv2605_rtp_config_matches(data))
+			ret = data->io_error ?: -EOPNOTSUPP;
+		if (!ret) {
+			data->rtp_level = (amplitude * data->rtp_max + 254) / 255;
+			drv2605_start_rtp(data, data->rtp_level);
+			ret = data->io_error;
+		}
+		if (ret) {
+			if (!drv2605_quiesce_hardware(data)) {
+				drv2605_set_rtp_owned(data, false);
+			} else {
+				schedule_delayed_work(&data->rtp_stop_work,
+						     msecs_to_jiffies(MAX_TIMEOUT));
+			}
+		} else {
+			schedule_delayed_work(&data->rtp_stop_work,
+					     msecs_to_jiffies(value));
+		}
+	} else {
+		/* Round up so that amplitude 1 still drives the motor */
+		level = (value * data->rtp_max + 254) / 255;
+		if (READ_ONCE(data->rtp_owned)) {
+			mode = drv2605_read_reg(data->client, MODE_REG);
+			if (mode < 0)
+				ret = mode;
+			else if (mode != MODE_REAL_TIME_PLAYBACK ||
+				 !drv2605_rtp_config_matches(data))
+				ret = data->io_error ?: -EOPNOTSUPP;
+			else {
+				drv2605_i2c_write(data->client,
+						 REAL_TIME_PLAYBACK_REG, level);
+				ret = data->io_error;
+			}
+			if (ret && !drv2605_quiesce_hardware(data))
+				drv2605_set_rtp_owned(data, false);
+		} else {
+			mode = drv2605_read_reg(data->client, MODE_REG);
+			if (mode < 0)
+				ret = mode;
+			else if (!(mode & 0x40))
+				ret = -EOPNOTSUPP;
+		}
+		if (!ret)
+			data->rtp_level = level;
+	}
+	mutex_unlock(&data->lock);
+	if (on || off)
+		drv2605_set_rtp_transition(data, false);
+out:
+	mutex_unlock(&sequence_lock);
+	return ret ? ret : (ssize_t)count;
 }
 
 static int drv2605_parse_dt(struct device *dev, struct drv2605_pdata *pdata)
@@ -763,7 +1124,7 @@ static int drv2605_parse_dt(struct device *dev, struct drv2605_pdata *pdata)
 		pdata->check_power_state1 = -1;
 	} else {
 		gpo = (unsigned int)(pdata->check_power_state1);
-		if (gpio_request(gpo, "vib_check1") < 0)
+		if (devm_gpio_request(dev, gpo, "vib_check1") < 0)
 			dev_info(dev, "request vib_check1 err\n");
 		else
 			dev_info(dev, "power_state1 support dmd check\n");
@@ -773,7 +1134,7 @@ static int drv2605_parse_dt(struct device *dev, struct drv2605_pdata *pdata)
 		pdata->check_power_state2 = -1;
 	} else {
 		gpo = (unsigned int)(pdata->check_power_state2);
-		if (gpio_request(gpo, "vib_check2") < 0)
+		if (devm_gpio_request(dev, gpo, "vib_check2") < 0)
 			dev_info(dev, "request vib_check2 err\n");
 		else
 			dev_info(dev, "power_state2 support dmd check\n");
@@ -835,6 +1196,7 @@ static void dbc_test_set_erm_mode(void)
 		erm_mode);
 	ret = i2c_smbus_write_byte_data(client_temp,
 		FEEDBACK_CONTROL_REG, erm_mode);
+	drv2605_record_error(ret);
 	if (ret < 0)
 		dev_err(&client_temp->dev, "wirte mode fail\n");
 }
@@ -849,6 +1211,7 @@ static void dbc_test_set_erm_loop(void)
 	dev_info(&client_temp->dev, "%s: erm_loop = %u\n", __func__,
 		erm_loop);
 	ret = i2c_smbus_write_byte_data(client_temp, CONTROL3_REG, erm_loop);
+	drv2605_record_error(ret);
 	if (ret < 0)
 		dev_err(&client_temp->dev, "wirte loop fail\n");
 }
@@ -871,6 +1234,8 @@ static ssize_t vibrator_dbc_test_store(struct device *dev,
 		pr_err("%s: NULL point\n", __func__);
 		return -EINVAL;
 	}
+	if (kstrtoull(buf, 16, &value) || value > OUT_DELETE_TEST)
+		return -EINVAL;
 
 	dev_info(&client_temp->dev, "start vibrator_dbc_test\n");
 
@@ -879,12 +1244,6 @@ static ssize_t vibrator_dbc_test_store(struct device *dev,
 	dbc_test_set_erm_mode();
 	dbc_test_set_erm_loop();
 	dbc_test_set_overdrvier_val();
-
-	if (kstrtoll(buf, 16, &value)) {
-		dev_info(&client_temp->dev, "%s: read value error\n",
-			__func__);
-		return -EINVAL;
-	}
 
 	switch (value) {
 	case CLOSE_TEST:
@@ -974,7 +1333,11 @@ static ssize_t vibrator_calib_store(struct device *dev,
 #endif
 #endif
 	if (vib_calib_result == 0) // 0 calib fail
-		return (ssize_t)count;
+		goto restore;
+	if (data->io_error) {
+		vib_calib_result = 0;
+		goto restore;
+	}
 	/* write calibration value to nv */
 	ret = write_vibrator_calib_value_to_nv(calib_value, CALI_DATA_SIZE);
 	if (ret != 0) {
@@ -983,6 +1346,8 @@ static ssize_t vibrator_calib_store(struct device *dev,
 			 "vibrator calibration result write to nv fail\n");
 	}
 
+restore:
+	drv2605_set_go_bit(client_temp, STOP);
 	drv2605_i2c_write(client_temp, OVERDRIVE_CLAMP_VOLTAGE_REG,
 			  pdata->lra_overdriver_voltage);
 	drv2605_change_mode(client_temp, MODE_STANDBY);
@@ -1128,11 +1493,23 @@ static ssize_t haptic_test_store(struct device *dev,
 		j++;
 	}
 
-	/* vibrator work */
-	cancel_work_sync(&data->work);
+	mutex_lock(&sequence_lock);
+	if (!data || !data->ready) {
+		mutex_unlock(&sequence_lock);
+		return -ENODEV;
+	}
+	if (READ_ONCE(data->rtp_owned)) {
+		mutex_unlock(&sequence_lock);
+		return -EBUSY;
+	}
+	drv2605_cancel_sequence(data);
+	mutex_lock(&data->lock);
 	vibrator_off(data);
 	memcpy(&data->sequence, &haptic_value, HAPTICS_NUM);
+	WRITE_ONCE(data->should_stop, NO);
 	schedule_work(&data->work_play_eff);
+	mutex_unlock(&data->lock);
+	mutex_unlock(&sequence_lock);
 	return (ssize_t)count;
 }
 
@@ -1243,26 +1620,90 @@ static ssize_t support_amplitude_control_show(struct device *dev,
 		pdata->support_amplitude_control);
 }
 
+/* Factory transactions are exclusive with sequences and playback workers */
+#define DRV2605_STORE(name) \
+static ssize_t locked_##name(struct device *dev, \
+	struct device_attribute *attr, const char *buf, size_t count) \
+{ \
+	ssize_t ret; \
+	mutex_lock(&sequence_lock); \
+	if (!data || !data->ready) { \
+		ret = -ENODEV; \
+		goto out; \
+	} \
+	if (READ_ONCE(data->rtp_owned)) { \
+		ret = -EBUSY; \
+		goto out; \
+	} \
+	drv2605_cancel_sequence(data); \
+	mutex_lock(&data->lock); \
+	data->io_error = 0; \
+	ret = name(dev, attr, buf, count); \
+	if (data->io_error) \
+		ret = data->io_error; \
+	mutex_unlock(&data->lock); \
+out: \
+	mutex_unlock(&sequence_lock); \
+	return ret; \
+}
+
+#define DRV2605_SHOW(name) \
+static ssize_t locked_##name(struct device *dev, \
+	struct device_attribute *attr, char *buf) \
+{ \
+	ssize_t ret; \
+	mutex_lock(&sequence_lock); \
+	if (!data || !data->ready) { \
+		ret = -ENODEV; \
+		goto out; \
+	} \
+	mutex_lock(&data->lock); \
+	data->io_error = 0; \
+	ret = name(dev, attr, buf); \
+	if (data->io_error) \
+		ret = data->io_error; \
+	mutex_unlock(&data->lock); \
+out: \
+	mutex_unlock(&sequence_lock); \
+	return ret; \
+}
+
+DRV2605_STORE(vibrator_dbc_test_store)
+DRV2605_STORE(vibrator_calib_store)
+DRV2605_STORE(vibrator_get_reg_store)
+DRV2605_STORE(vibrator_set_reg_address_store)
+DRV2605_STORE(vibrator_set_reg_value_store)
+DRV2605_STORE(vibrator_set_rtp_value_store)
+DRV2605_STORE(vibrator_reg_value_store)
+DRV2605_STORE(set_amplitude_store)
+DRV2605_SHOW(vibrator_calib_show)
+DRV2605_SHOW(vibrator_get_reg_show)
+DRV2605_SHOW(vibrator_reg_value_show)
+DRV2605_SHOW(support_amplitude_control_show)
+#undef DRV2605_STORE
+#undef DRV2605_SHOW
+
 static DEVICE_ATTR(vibrator_dbc_test, 0600, NULL,
-		   vibrator_dbc_test_store);
-static DEVICE_ATTR(vibrator_calib, 0600, vibrator_calib_show,
-		   vibrator_calib_store);
-static DEVICE_ATTR(vibrator_get_reg, 0600, vibrator_get_reg_show,
-		   vibrator_get_reg_store);
+		   locked_vibrator_dbc_test_store);
+static DEVICE_ATTR(vibrator_calib, 0600, locked_vibrator_calib_show,
+		   locked_vibrator_calib_store);
+static DEVICE_ATTR(vibrator_get_reg, 0600, locked_vibrator_get_reg_show,
+		   locked_vibrator_get_reg_store);
 static DEVICE_ATTR(vibrator_set_reg_address, 0600, NULL,
-		   vibrator_set_reg_address_store);
+		   locked_vibrator_set_reg_address_store);
 static DEVICE_ATTR(vibrator_set_reg_value, 0600, NULL,
-		   vibrator_set_reg_value_store);
+		   locked_vibrator_set_reg_value_store);
 static DEVICE_ATTR(haptic_test, 0600, NULL, haptic_test_store);
 static DEVICE_ATTR(vibrator_set_rtp_value, 0660, NULL,
-		   vibrator_set_rtp_value_store);
-static DEVICE_ATTR(vibrator_reg_value, 0600, vibrator_reg_value_show,
-		   vibrator_reg_value_store);
+		   locked_vibrator_set_rtp_value_store);
+static DEVICE_ATTR(vibrator_reg_value, 0600, locked_vibrator_reg_value_show,
+		   locked_vibrator_reg_value_store);
 static DEVICE_ATTR(set_amplitude, 0600, NULL,
-		   set_amplitude_store);
+		   locked_set_amplitude_store);
 static DEVICE_ATTR(support_amplitude_control, 0600,
-		   support_amplitude_control_show,
+		   locked_support_amplitude_control_show,
 		   NULL);
+static DEVICE_ATTR(rtp_v1, 0600, rtp_v1_show, rtp_v1_store);
 
 static struct attribute *vb_attributes[] = {
 	&dev_attr_vibrator_dbc_test.attr,
@@ -1275,6 +1716,7 @@ static struct attribute *vb_attributes[] = {
 	&dev_attr_vibrator_reg_value.attr,
 	&dev_attr_set_amplitude.attr,
 	&dev_attr_support_amplitude_control.attr,
+	&dev_attr_rtp_v1.attr,
 	NULL
 };
 
@@ -1284,10 +1726,24 @@ static const struct attribute_group vb_attr_group = {
 
 static int haptics_open(struct inode *i_node, struct file *filp)
 {
-	if (data == NULL || filp == NULL)
-		return -ENODEV;
-	dev_info(&client_temp->dev, "%s\n", __func__);
-	filp->private_data = data;
+	int ret = -ENODEV;
+
+	/* Don't attach a stale open to a newly probed instance */
+	mutex_lock(&sequence_lock);
+	if (data && data->ready && i_node->i_cdev == data->cdev) {
+		kref_get(&data->refs);
+		filp->private_data = data;
+		ret = 0;
+	}
+	mutex_unlock(&sequence_lock);
+	return ret;
+}
+
+static int haptics_release(struct inode *inode, struct file *filp)
+{
+	struct drv2605_data *vib = filp->private_data;
+
+	kref_put(&vib->refs, drv2605_data_release);
 	return 0;
 }
 
@@ -1298,37 +1754,45 @@ static ssize_t haptics_write(struct file *filp, const char *buff,
 	int i;
 	int table_num;
 	uint64_t type = 0;
-	char write_buf[MAX_BUF_LEGTH] = {0};
+	char write_buf[MAX_BUF_LEGTH + 1] = {0};
+	ssize_t ret = len;
 
-	if (len > MAX_BUF_LEGTH || buff == NULL || filp == NULL) {
-		dev_info(&client_temp->dev, "%s: bad value\n", __func__);
-		return len;
-	}
+	if (len > MAX_BUF_LEGTH || buff == NULL || filp == NULL)
+		return -EINVAL;
 
 	data = (struct drv2605_data *)filp->private_data;
-	if (data == NULL) {
-		dev_info(&client_temp->dev, "%s:data error\n", __func__);
-		return len;
-	}
+	if (data == NULL)
+		return -ENODEV;
 
-	mutex_lock(&data->lock);
+	mutex_lock(&sequence_lock);
+	if (!data->ready) {
+		ret = -ENODEV;
+		goto out;
+	}
+	if (READ_ONCE(data->rtp_owned)) {
+		ret = -EBUSY;
+		goto out;
+	}
 
 	if (copy_from_user(write_buf, buff, len)) {
 		dev_info(&(data->client->dev), "%s: copy_from_user failed\n",
 			__func__);
+		ret = -EFAULT;
 		goto out;
 	}
 
-	if (kstrtoll(write_buf, 10, &type)) {
+	if (kstrtoull(write_buf, 10, &type)) {
 		dev_err(&(data->client->dev), "%s: read value error\n",
 			__func__);
+		ret = -EINVAL;
 		goto out;
 	}
 
 	if (type == HAPTIC_STOP) {
-		data->should_stop = YES;
-		cancel_work_sync(&data->work);
+		drv2605_cancel_sequence(data);
+		mutex_lock(&data->lock);
 		vibrator_off(data);
+		mutex_unlock(&data->lock);
 		goto out;
 	}
 
@@ -1348,21 +1812,24 @@ static ssize_t haptics_write(struct file *filp, const char *buff,
 	}
 
 	/* start haptic */
-	data->should_stop = YES;
-	cancel_work_sync(&data->work);
+	drv2605_cancel_sequence(data);
+	mutex_lock(&data->lock);
 	vibrator_off(data);
 	memcpy(&data->sequence, &haptics_table[table_num].haptics_value,
 		HAPTICS_NUM);
-	data->should_stop = NO;
+	WRITE_ONCE(data->should_stop, NO);
 	schedule_work(&data->work_play_eff);
+	mutex_unlock(&data->lock);
 
 out:
-	mutex_unlock(&data->lock);
-	return len;
+	mutex_unlock(&sequence_lock);
+	return ret;
 }
 
 static const struct file_operations fops = {
+	.owner = THIS_MODULE,
 	.open = haptics_open,
+	.release = haptics_release,
 	.write = haptics_write,
 };
 
@@ -1379,52 +1846,61 @@ static int haptics_init(struct drv2605_data *data)
 	}
 
 	data->class = class_create(THIS_MODULE, CDEVIE_NAME);
-	if (data->class == NULL) {
-		dev_info(&(data->client->dev), "%s: error creating class\n",
-			__func__);
+	if (IS_ERR(data->class)) {
+		ret = PTR_ERR(data->class);
 		goto unregister_cdev_region;
 	}
 
-	data->device = device_create(data->class, NULL,
-				     data->version, NULL, CDEVIE_NAME);
-	if (data->device == NULL) {
-		dev_info(&(data->client->dev), "%s: error creating device\n",
-			__func__);
+	data->cdev = cdev_alloc();
+	if (!data->cdev) {
+		ret = -ENOMEM;
 		goto destory_class;
 	}
-
-	cdev_init(&data->cdev, &fops);
-	data->cdev.owner = THIS_MODULE;
-	data->cdev.ops = &fops;
-	ret = cdev_add(&data->cdev, data->version, 1);
-	if (ret != 0) {
-		dev_info(&(data->client->dev), "%s: fail to add cdev\n",
-			__func__);
-		goto destory_device;
+	data->cdev->owner = THIS_MODULE;
+	data->cdev->ops = &fops;
+	ret = cdev_add(data->cdev, data->version, 1);
+	if (ret) {
+		kobject_put(&data->cdev->kobj);
+		goto destory_class;
 	}
 
 	data->sw_dev.name = "haptics";
 	ret = switch_dev_register(&data->sw_dev);
-	if (ret < 0) {
-		dev_info(&(data->client->dev), "%s: fail to register switch\n",
-			__func__);
+	if (ret < 0)
+		goto delete_cdev;
+
+	data->device = device_create(data->class, NULL,
+				     data->version, NULL, CDEVIE_NAME);
+	if (IS_ERR(data->device)) {
+		ret = PTR_ERR(data->device);
 		goto unregister_switch_dev;
 	}
 
-	INIT_WORK(&data->work_play_eff, play_effect);
-
+	data->haptics_registered = true;
 	return 0;
 
 unregister_switch_dev:
 	switch_dev_unregister(&data->sw_dev);
-destory_device:
-	device_destroy(data->class, data->version);
+delete_cdev:
+	cdev_del(data->cdev);
 destory_class:
 	class_destroy(data->class);
 unregister_cdev_region:
 	unregister_chrdev_region(data->version, 1);
 
 	return ret;
+}
+
+static void haptics_destroy(struct drv2605_data *vib)
+{
+	if (!vib->haptics_registered)
+		return;
+	device_destroy(vib->class, vib->version);
+	cdev_del(vib->cdev);
+	switch_dev_unregister(&vib->sw_dev);
+	class_destroy(vib->class);
+	unregister_chrdev_region(vib->version, 1);
+	vib->haptics_registered = false;
 }
 
 static void drv2605_reg_int(void)
@@ -1468,11 +1944,12 @@ static void drv2605_reg_int(void)
 	drv2605_change_mode(data->client, MODE_STANDBY);
 }
 
-static int drv2605_probe(struct i2c_client *client,
+static int drv2605_probe_instance(struct i2c_client *client,
 			 const struct i2c_device_id *id)
 {
 	int ret;
 	struct led_classdev *cclassdev = NULL;
+	struct drv2605_data *vib;
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
 		dev_err(&client->dev, "i2c is not supported\n");
@@ -1495,15 +1972,24 @@ static int drv2605_probe(struct i2c_client *client,
 		return -EIO;
 	}
 
-	data = devm_kzalloc(&client->dev, sizeof(*data), GFP_KERNEL);
-	if (data == NULL) {
+	vib = kzalloc(sizeof(*vib), GFP_KERNEL);
+	if (vib == NULL) {
 		devm_kfree(&client->dev, pdata);
 		return -ENOMEM;
 	}
 
 	wakeup_source_init(&vib_wakelock, "vib_drv2605");
-	mutex_init(&data->lock);
-	mutex_lock(&data->lock);
+	mutex_init(&vib->lock);
+	spin_lock_init(&vib->request_lock);
+	kref_init(&vib->refs);
+	INIT_WORK(&vib->work, vibrator_work);
+	INIT_WORK(&vib->work_play_eff, play_effect);
+	INIT_WORK(&vib->work_enable, vibrator_work_enable);
+	INIT_DELAYED_WORK(&vib->rtp_stop_work, drv2605_rtp_timeout);
+	INIT_DELAYED_WORK(&vib->pm_recover_work, drv2605_pm_recover);
+	mutex_lock(&sequence_lock);
+	data = vib;
+	mutex_unlock(&sequence_lock);
 
 	data->gpio_enable = pdata->gpio_enable;
 	data->max_timeout_ms = pdata->max_timeout_ms;
@@ -1515,15 +2001,36 @@ static int drv2605_probe(struct i2c_client *client,
 
 	data->client = client;
 	data->device = &(client->dev);
-	if (gpio_request(data->gpio_enable, "vibrator-en") < 0) {
+	ret = gpio_request(data->gpio_enable, "vibrator-en");
+	if (ret < 0) {
 		dev_err(&client->dev,
 			"drv2605: error requesting enable gpio\n");
-		goto destroy_mutex;
+		goto release_data;
 	}
 
-	INIT_WORK(&data->work, vibrator_work);
-	INIT_WORK(&data->work_play_eff, play_effect);
-	INIT_WORK(&data->work_enable, vibrator_work_enable);
+	ret = gpio_direction_output(data->gpio_enable, GPIO_LEVEL_HIGH);
+	if (ret)
+		goto free_gpio;
+	udelay(30);
+	mutex_lock(&data->lock);
+	data->io_error = 0;
+	vib_init_calibdata = false;
+	vibrator_is_playing = false;
+	vibrator_shake = 0;
+	drv2605_reg_int();
+	data->rtp_max = min_t(u8, (u8)pdata->lra_rtp_strength, 0x7f);
+	data->rtp_supported =
+		IS_ENABLED(CONFIG_BLANC_DRV2605_RTP) &&
+		g_effect_bank == LIBRARY_F && !runmode_is_factory() &&
+		data->rtp_max > 0 && drv2605_rtp_config_matches(data);
+	ret = data->io_error;
+	mutex_unlock(&data->lock);
+	if (ret)
+		goto disable_gpio;
+
+	ret = haptics_init(data);
+	if (ret)
+		goto disable_gpio;
 
 	data->cclassdev.name = pdata->name;
 	cclassdev = &(data->cclassdev);
@@ -1531,27 +2038,20 @@ static int drv2605_probe(struct i2c_client *client,
 	cclassdev->flags = LED_CORE_SUSPENDRESUME;
 	cclassdev->brightness_set = vibrator_enable;
 	cclassdev->default_trigger = "transient";
-	mutex_unlock(&data->lock);
 
-	ret = devm_led_classdev_register(data->device, cclassdev);
+	ret = devm_led_classdev_register(&client->dev, cclassdev);
 	if (ret != 0) {
 		dev_err(&client->dev, "unable to register with led_classdev\n");
-		goto unregister_led_classdev;
+		goto destroy_haptics;
 	}
+	data->led_registered = true;
 
 	ret = sysfs_create_group(&data->cclassdev.dev->kobj, &vb_attr_group);
 	if (ret != 0) {
 		dev_err(&client->dev, "unable create vibrator's sysfs\n");
 		goto unregister_led_classdev;
 	}
-
-	/* enable the drv2605 chip wait 30 us for enbale succ */
-	(void)gpio_direction_output(data->gpio_enable, GPIO_LEVEL_HIGH);
-	udelay(30); // delay 30 us
-
-	/* init */
-	drv2605_reg_int();
-	haptics_init(data);
+	data->sysfs_registered = true;
 
 #ifdef CONFIG_HUAWEI_HW_DEV_DCT
 	set_hw_dev_flag(DEV_I2C_VIBRATOR_LRA);
@@ -1566,31 +2066,171 @@ static int drv2605_probe(struct i2c_client *client,
 #endif
 #endif
 
+	mutex_lock(&sequence_lock);
+	drv2605_set_ready(data, true);
+	mutex_unlock(&sequence_lock);
 	dev_info(&client->dev, "drv2605 probe succeeded\n");
 	return 0;
 
 unregister_led_classdev:
+	devm_led_classdev_unregister(&client->dev, &data->cclassdev);
+destroy_haptics:
+	haptics_destroy(data);
+disable_gpio:
+	gpio_set_value(data->gpio_enable, GPIO_LEVEL_LOW);
+free_gpio:
 	gpio_free(data->gpio_enable);
-destroy_mutex:
-	mutex_destroy(&data->lock);
+release_data:
+	cancel_work_sync(&data->work);
+	cancel_work_sync(&data->work_play_eff);
+	cancel_work_sync(&data->work_enable);
+	cancel_delayed_work_sync(&data->rtp_stop_work);
+	cancel_delayed_work_sync(&data->pm_recover_work);
 	wakeup_source_trash(&vib_wakelock);
-	devm_kfree(&client->dev, data);
+	mutex_lock(&sequence_lock);
+	{
+		struct drv2605_data *failed = data;
+
+		data = NULL;
+		i2c_set_clientdata(client, NULL);
+		kref_put(&failed->refs, drv2605_data_release);
+	}
+	mutex_unlock(&sequence_lock);
 	devm_kfree(&client->dev, pdata);
+	pdata = NULL;
+	client_temp = NULL;
+	return ret;
+}
+
+static int drv2605_probe(struct i2c_client *client,
+			const struct i2c_device_id *id)
+{
+	int ret;
+
+	mutex_lock(&bind_lock);
+	if (data)
+		ret = -EBUSY;
+	else
+		ret = drv2605_probe_instance(client, id);
+	mutex_unlock(&bind_lock);
 	return ret;
 }
 
 static int drv2605_remove(struct i2c_client *client)
 {
-	struct drv2605_data *data = i2c_get_clientdata(client);
+	struct drv2605_data *vib = i2c_get_clientdata(client);
 
+	mutex_lock(&bind_lock);
+	mutex_lock(&sequence_lock);
+	drv2605_set_ready(vib, false);
+	WRITE_ONCE(vib->removed, true);
+	vib->pm_paused = true;
+	WRITE_ONCE(vib->should_stop, YES);
+	mutex_unlock(&sequence_lock);
+	/* sysfs callbacks may wait for sequence_lock */
+	if (vib->sysfs_registered)
+		sysfs_remove_group(&vib->cclassdev.dev->kobj, &vb_attr_group);
+	if (vib->led_registered)
+		devm_led_classdev_unregister(&client->dev, &vib->cclassdev);
+	cancel_work_sync(&vib->work);
+	cancel_work_sync(&vib->work_play_eff);
+	cancel_work_sync(&vib->work_enable);
+	cancel_delayed_work_sync(&vib->rtp_stop_work);
+	cancel_delayed_work_sync(&vib->pm_recover_work);
+	mutex_lock(&vib->lock);
+	drv2605_quiesce_hardware(vib);
+	drv2605_set_rtp_owned(vib, false);
+	mutex_unlock(&vib->lock);
+	haptics_destroy(vib);
+	gpio_set_value(vib->gpio_enable, GPIO_LEVEL_LOW);
+	gpio_free(vib->gpio_enable);
 	wakeup_source_trash(&vib_wakelock);
-	mutex_destroy(&data->lock);
-	sysfs_remove_group(&data->cclassdev.dev->kobj, &vb_attr_group);
-	led_classdev_unregister(&data->cclassdev);
-	cancel_work_sync(&data->work);
-	cancel_work_sync(&data->work_play_eff);
-	cancel_work_sync(&data->work_enable);
+	mutex_lock(&sequence_lock);
+	data = NULL;
+	pdata = NULL;
+	client_temp = NULL;
+	i2c_set_clientdata(client, NULL);
+	mutex_unlock(&sequence_lock);
+	kref_put(&vib->refs, drv2605_data_release);
+	mutex_unlock(&bind_lock);
 	return 0;
+}
+
+/* Stop the motor on suspend, resume never restarts it */
+static int drv2605_pm_quiesce(struct device *dev, bool recover_on_failure)
+{
+	struct drv2605_data *vib = dev_get_drvdata(dev);
+	int ret;
+
+	mutex_lock(&bind_lock);
+	mutex_lock(&sequence_lock);
+	drv2605_set_ready(vib, false);
+	vib->pm_paused = true;
+	WRITE_ONCE(vib->should_stop, YES);
+	mutex_unlock(&sequence_lock);
+	cancel_work_sync(&vib->work);
+	cancel_work_sync(&vib->work_play_eff);
+	cancel_work_sync(&vib->work_enable);
+	cancel_delayed_work_sync(&vib->rtp_stop_work);
+	cancel_delayed_work_sync(&vib->pm_recover_work);
+	mutex_lock(&sequence_lock);
+	mutex_lock(&vib->lock);
+	ret = drv2605_quiesce_hardware(vib);
+	if (ret) {
+		/* Suspend may be aborted without a resume */
+		vib->pm_fault = true;
+		vib->pm_paused = !recover_on_failure;
+		drv2605_set_rtp_owned(vib, true);
+	} else {
+		vib->pm_fault = false;
+		vib->pm_retries = 0;
+		drv2605_set_rtp_owned(vib, false);
+	}
+	mutex_unlock(&vib->lock);
+	if (ret && recover_on_failure)
+		drv2605_arm_pm_recovery(vib);
+	mutex_unlock(&sequence_lock);
+	mutex_unlock(&bind_lock);
+	return ret;
+}
+
+static int drv2605_suspend(struct device *dev)
+{
+	return drv2605_pm_quiesce(dev, true);
+}
+
+static int drv2605_resume(struct device *dev)
+{
+	struct drv2605_data *vib = dev_get_drvdata(dev);
+
+	mutex_lock(&bind_lock);
+	mutex_lock(&sequence_lock);
+	if (!vib->removed) {
+		vib->pm_paused = false;
+		if (vib->pm_fault) {
+			if (!delayed_work_pending(&vib->pm_recover_work))
+				drv2605_arm_pm_recovery(vib);
+		} else {
+			drv2605_set_ready(vib, true);
+		}
+	}
+	mutex_unlock(&sequence_lock);
+	mutex_unlock(&bind_lock);
+	return 0;
+}
+
+static const struct dev_pm_ops drv2605_pm_ops = {
+	.suspend = drv2605_suspend,
+	.resume = drv2605_resume,
+	.freeze = drv2605_suspend,
+	.thaw = drv2605_resume,
+	.poweroff = drv2605_suspend,
+	.restore = drv2605_resume,
+};
+
+static void drv2605_shutdown(struct i2c_client *client)
+{
+	drv2605_pm_quiesce(&client->dev, false);
 }
 
 static const struct i2c_device_id drv2605_id_table[] = {
@@ -1610,9 +2250,11 @@ static struct i2c_driver drv2605_i2c_driver = {
 		.name = "drv2605",
 		.owner = THIS_MODULE,
 		.of_match_table = drv2605_of_id_table,
+		.pm = &drv2605_pm_ops,
 	},
 	.probe = drv2605_probe,
 	.remove = drv2605_remove,
+	.shutdown = drv2605_shutdown,
 	.id_table = drv2605_id_table,
 };
 

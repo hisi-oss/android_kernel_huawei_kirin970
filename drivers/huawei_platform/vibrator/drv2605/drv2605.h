@@ -23,6 +23,8 @@
 #include <linux/module.h>
 #include <linux/types.h>
 #include <linux/cdev.h>
+#include <linux/kref.h>
+#include <linux/spinlock.h>
 #include <linux/leds.h>
 #include <linux/switch.h>
 
@@ -393,14 +395,35 @@ struct drv2605_data {
 	volatile int should_stop;
 	struct i2c_client *client;
 	struct mutex lock;
+	/* Kept alive by open file descriptors after I2C removal */
+	struct kref refs;
+	spinlock_t request_lock;
+	bool ready;
+	bool removed;
+	bool led_registered;
+	bool sysfs_registered;
+	bool haptics_registered;
+	int io_error;
 	struct work_struct work;
 	struct work_struct work_play_eff;
 	struct work_struct work_enable;
+	struct delayed_work rtp_stop_work;
+	struct delayed_work pm_recover_work;
+	/* Protected by sequence_lock */
+	bool pm_paused;
+	bool pm_fault;
+	unsigned int pm_retries;
+	unsigned long pm_recovery_deadline;
+	bool rtp_supported;
+	bool rtp_owned;
+	bool rtp_transition;
+	u8 rtp_max;
+	u8 rtp_level;
 	uint8_t sequence[HAPTICS_NUM];
 	struct class *class;
 	struct device *device;
 	dev_t version;
-	struct cdev cdev;
+	struct cdev *cdev;
 	struct switch_dev sw_dev;
 };
 

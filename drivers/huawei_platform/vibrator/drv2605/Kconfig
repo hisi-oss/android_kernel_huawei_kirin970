@@ -6,3 +6,11 @@ menuconfig DRV2605
 	default n
 	help
 	Say yes here to support for vibator drv2605 driver.
+
+config BLANC_DRV2605_RTP
+	bool "DRV2605 RTP amplitude control for blanc"
+	depends on DRV2605
+	default n
+	help
+	  Expose an RTP sysfs interface with amplitude control for the blanc
+	  vibrator HAL. The drive stays capped by the stock LRA DT limits.
