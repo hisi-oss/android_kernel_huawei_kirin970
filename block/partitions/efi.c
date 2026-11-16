@@ -670,6 +670,17 @@ static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
         return 0;
 }
 
+#ifdef CONFIG_EFI_PARTITION_EMUI91_NAMES
+static void emui91_partition_name(char *name, size_t capacity)
+{
+	size_t length = strnlen(name, capacity);
+
+	if (length < capacity && length >= 2 && length < 36 &&
+	    name[length - 2] == '_' && name[length - 1] == 'a')
+		name[length - 2] = '\0';
+}
+#endif
+
 /**
  * efi_partition(struct parsed_partitions *state)
  * @state: disk parsed partitions
@@ -735,6 +746,9 @@ int efi_partition(struct parsed_partitions *state)
 			info->volname[label_count] = c;
 			label_count++;
 		}
+#ifdef CONFIG_EFI_PARTITION_EMUI91_NAMES
+		emui91_partition_name(info->volname, sizeof(info->volname));
+#endif
 		state->parts[i + 1].has_info = true;
 	}
 	kfree(ptes);
