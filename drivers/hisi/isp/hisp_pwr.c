@@ -256,6 +256,10 @@ static int isptop_power_up(void)
 {
 	int ret = 0;
 
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	if (!isp_pwr_dev.useisptop)
+		return 0;
+#endif
 	pr_info("[%s] +\n", __func__);
 
 	ret = atfisp_isptop_power_up();
@@ -272,6 +276,10 @@ static int isptop_power_down(void)
 {
 	int ret = 0;
 
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	if (!isp_pwr_dev.useisptop)
+		return 0;
+#endif
 	pr_info("[%s] +\n", __func__);
 
 	ret = atfisp_isptop_power_down();

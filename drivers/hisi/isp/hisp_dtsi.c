@@ -834,6 +834,13 @@ int hisp_pwr_getdts(struct platform_device *pdev, struct hisp_pwr *dev)
 	}
 
 	pr_info("[%s] +\n", __func__);
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	ret = of_property_read_u32(np, "useisptop", &dev->useisptop);
+	if (ret < 0) {
+		pr_err("[%s] Failed: useisptop.%d\n", __func__, ret);
+		return ret;
+	}
+#endif
 	ret = hisp_pwr_regulator_getdts(device, dev);
 	if (ret < 0) {
 		pr_err("[%s] Failed: regulator_getdts.%d\n", __func__, ret);

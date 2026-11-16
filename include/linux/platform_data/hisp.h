@@ -151,6 +151,9 @@ struct hisp_pwr {
 	struct regulator *isptcu_supply;
 	unsigned int use_smmuv3_flag;
 	unsigned int use_buck13_flag;
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	unsigned int useisptop;
+#endif
 	unsigned int ispcpu_supply_flag;
 	unsigned int clock_num;
 	struct clk *ispclk[ISP_CLK_MAX];
