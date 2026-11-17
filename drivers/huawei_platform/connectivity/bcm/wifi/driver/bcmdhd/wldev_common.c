@@ -366,7 +366,8 @@ int wldev_set_country(
 		if (user_enforced) {
 			bzero(&scbval, sizeof(scb_val_t));
 			error = wldev_ioctl(dev, WLC_DISASSOC, &scbval, sizeof(scb_val_t), true);
-			if (error < 0) {
+			/* AP interfaces have no association to drop */
+			if (error < 0 && error != BCME_NOTSTA) {
 				WLDEV_ERROR(("%s: set country failed due to Disassoc error %d\n",
 					__FUNCTION__, error));
 				return error;
