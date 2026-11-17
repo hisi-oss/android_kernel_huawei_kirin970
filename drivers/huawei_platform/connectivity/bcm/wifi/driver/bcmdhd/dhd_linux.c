@@ -7851,6 +7851,9 @@ dhd_preinit_ioctls(dhd_pub_t *dhd)
 #ifdef  BRCM_RSDB
 	setbit(eventmask, WLC_E_AP_STARTED);
 #endif
+#ifdef WL_VIRTUAL_APSTA
+	setbit(eventmask, WLC_E_CSA_COMPLETE_IND);
+#endif
 	if (dhd->op_mode & DHD_FLAG_P2P_MODE) {
 		setbit(eventmask, WLC_E_ACTION_FRAME_RX);
 		setbit(eventmask, WLC_E_P2P_DISC_LISTEN_COMPLETE);

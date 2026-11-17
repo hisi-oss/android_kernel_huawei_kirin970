@@ -9820,7 +9820,12 @@ wl_cfg80211_set_channel(struct wiphy *wiphy, struct net_device *dev,
 	dev = ndev_to_wlc_ndev(dev, cfg);
 	_chan = ieee80211_frequency_to_channel(chan->center_freq);
 #ifdef WL_VIRTUAL_APSTA
-	/* Share the channel of an associated STA on the same band */
+	/*
+	 * Share the channel of an associated STA on the same band. On radar
+	 * and no-IR channels its AP acts as master, see wl_cfg80211_apsta_check()
+	 */
+	if (dev != bcmcfg_to_prmry_ndev(cfg))
+		cfg->ap_req_channel = _chan;
 	if (dev != bcmcfg_to_prmry_ndev(cfg) &&
 		wl_get_drv_status(cfg, CONNECTED, bcmcfg_to_prmry_ndev(cfg))) {
 		struct ieee80211_channel *sta_chan;
@@ -9830,8 +9835,7 @@ wl_cfg80211_set_channel(struct wiphy *wiphy, struct net_device *dev,
 			sta_chspec = wf_chspec_ctlchan(wl_chspec_driver_to_host(sta_chspec));
 			sta_chan = ieee80211_get_channel(wiphy,
 				ieee80211_channel_to_frequency(sta_chspec, chan->band));
-			if (sta_chan && !(sta_chan->flags & (IEEE80211_CHAN_DISABLED |
-				IEEE80211_CHAN_NO_IR | IEEE80211_CHAN_RADAR)))
+			if (sta_chan && !(sta_chan->flags & IEEE80211_CHAN_DISABLED))
 				_chan = sta_chspec;
 		}
 	}
@@ -9993,12 +9997,89 @@ change_bw:
 #endif /* CUSTOM_SET_CPUCORE */
 	if (!err && (wl_get_mode_by_netdev(cfg, dev) == WL_MODE_AP)) {
 		/* Update AP/GO operating channel */
+#ifdef WL_VIRTUAL_APSTA
+		/* Let the AP start event report a shared STA channel */
+		cfg->ap_oper_channel = dev != bcmcfg_to_prmry_ndev(cfg) ?
+			cfg->ap_req_channel : _chan;
+#else
 		cfg->ap_oper_channel = _chan;
+#endif
 	}
 #endif /* BRCM_RSDB */
 
 	return err;
 }
+
+#ifdef WL_VIRTUAL_APSTA
+/*
+ * Keep the SoftAP on the channel of an associated STA in the same band. It may
+ * only stay on a radar or no-IR channel while such a STA shares it, otherwise
+ * return to the requested channel.
+ */
+static bool
+wl_cfg80211_chan_needs_master(struct net_device *dev, u32 ch)
+{
+	s32 info = wl_chspec_host_to_driver(CH20MHZ_CHSPEC(ch));
+
+	if (wldev_iovar_getint(dev, "per_chan_info", &info))
+		return true;
+	return info & (WL_CHAN_RADAR | WL_CHAN_INACTIVE | WL_CHAN_PASSIVE);
+}
+
+static void
+wl_cfg80211_apsta_check(struct bcm_cfg80211 *cfg)
+{
+	struct net_device *primary = bcmcfg_to_prmry_ndev(cfg);
+	struct net_info *iter, *next;
+	wl_chan_switch_t csa_arg;
+	chanspec_t ap_chspec, chspec;
+	u32 ap_ch, ch;
+	s32 val = 0;
+	s32 err;
+
+	for_each_ndev(cfg, iter, next) {
+		if (!iter->ndev || iter->ndev == primary ||
+			wl_get_mode_by_netdev(cfg, iter->ndev) != WL_MODE_AP ||
+			!wl_get_drv_status(cfg, AP_CREATED, iter->ndev))
+			continue;
+
+		if (wldev_iovar_getint(iter->ndev, "chanspec", &val))
+			return;
+		ap_chspec = wl_chspec_driver_to_host(val);
+		ap_ch = wf_chspec_ctlchan(ap_chspec);
+
+		ch = 0;
+		if (wl_get_drv_status(cfg, CONNECTED, primary) &&
+			!wldev_iovar_getint(primary, "chanspec", &val)) {
+			chspec = wl_chspec_driver_to_host(val);
+			if (CHSPEC_BAND(chspec) == CHSPEC_BAND(ap_chspec))
+				ch = wf_chspec_ctlchan(chspec);
+		}
+		if (!ch) {
+			if (!wl_cfg80211_chan_needs_master(iter->ndev, ap_ch))
+				return;
+			ch = cfg->ap_req_channel;
+		}
+		if (!ch || ch == ap_ch)
+			return;
+
+		chspec = wf_channel2chspec(ch, CHSPEC_BW(ap_chspec));
+		if (!wf_chspec_valid(chspec))
+			chspec = wf_channel2chspec(ch, WL_CHANSPEC_BW_20);
+
+		memset(&csa_arg, 0, sizeof(csa_arg));
+		csa_arg.mode = DOT11_CSA_MODE_NO_TX;
+		csa_arg.count = 5;
+		csa_arg.chspec = wl_chspec_host_to_driver(chspec);
+		csa_arg.frame_type = CSA_BROADCAST_ACTION_FRAME;
+		err = wldev_iovar_setbuf(iter->ndev, "csa", &csa_arg, sizeof(csa_arg),
+			cfg->ioctl_buf, WLC_IOCTL_MAXLEN, &cfg->ioctl_buf_sync);
+		if (err)
+			WL_ERR(("SoftAP channel switch to %d failed: %d\n", ch, err));
+		return;
+	}
+}
+#endif /* WL_VIRTUAL_APSTA */
 
 #ifdef WL_CFG80211_VSDB_PRIORITIZE_SCAN_REQUEST
 struct net_device *
@@ -14946,6 +15027,10 @@ wl_notify_connect_status(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 						wl_bss_connect_done(cfg, ndev, e, data, false);
 			}
 			wl_clr_drv_status(cfg, DISCONNECTING, ndev);
+#ifdef WL_VIRTUAL_APSTA
+			if (ndev == bcmcfg_to_prmry_ndev(cfg))
+				wl_cfg80211_apsta_check(cfg);
+#endif
 
 			/* if link down, bsscfg is diabled */
 			if (ndev != bcmcfg_to_prmry_ndev(cfg))
@@ -16210,6 +16295,10 @@ wl_bss_roaming_done(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 	cfg->roam_count++;
 #endif /* DHD_ENABLE_BIGDATA_LOGGING */
 #endif
+#ifdef WL_VIRTUAL_APSTA
+	if (ndev == bcmcfg_to_prmry_ndev(cfg))
+		wl_cfg80211_apsta_check(cfg);
+#endif
 	return err;
 }
 
@@ -16300,6 +16389,10 @@ wl_bss_connect_done(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 #endif /* CUSTOM_SET_CPUCORE */
 #ifdef  BRCM_RSDB
 			memset(&cfg->last_roamed_addr, 0, ETHER_ADDR_LEN);
+#endif
+#ifdef WL_VIRTUAL_APSTA
+			if (ndev == bcmcfg_to_prmry_ndev(cfg))
+				wl_cfg80211_apsta_check(cfg);
 #endif
 		}
 #ifdef HW_WIFI_ASSOC_STATUS
@@ -24870,6 +24963,10 @@ const wl_event_msg_t *e, void *data)
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 5, 0))
 			wl_cfg80211_ch_switch_notify(ndev, chanspec, bcmcfg_to_wiphy(cfg));
 #endif /* LINUX_VERSION_CODE >= (3, 5, 0) */
+#ifdef WL_VIRTUAL_APSTA
+			if (ndev == bcmcfg_to_prmry_ndev(cfg))
+				wl_cfg80211_apsta_check(cfg);
+#endif
 		}
 
 	}
