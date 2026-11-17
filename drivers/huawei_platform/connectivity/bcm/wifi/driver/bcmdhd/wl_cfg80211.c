@@ -9819,6 +9819,23 @@ wl_cfg80211_set_channel(struct wiphy *wiphy, struct net_device *dev,
 
 	dev = ndev_to_wlc_ndev(dev, cfg);
 	_chan = ieee80211_frequency_to_channel(chan->center_freq);
+#ifdef WL_VIRTUAL_APSTA
+	/* Share the channel of an associated STA on the same band */
+	if (dev != bcmcfg_to_prmry_ndev(cfg) &&
+		wl_get_drv_status(cfg, CONNECTED, bcmcfg_to_prmry_ndev(cfg))) {
+		struct ieee80211_channel *sta_chan;
+		s32 sta_chspec = 0;
+
+		if (!wldev_iovar_getint(bcmcfg_to_prmry_ndev(cfg), "chanspec", &sta_chspec)) {
+			sta_chspec = wf_chspec_ctlchan(wl_chspec_driver_to_host(sta_chspec));
+			sta_chan = ieee80211_get_channel(wiphy,
+				ieee80211_channel_to_frequency(sta_chspec, chan->band));
+			if (sta_chan && !(sta_chan->flags & (IEEE80211_CHAN_DISABLED |
+				IEEE80211_CHAN_NO_IR | IEEE80211_CHAN_RADAR)))
+				_chan = sta_chspec;
+		}
+	}
+#endif
 	WL_ERR(("netdev_ifidx(%d), chan_type(%d) target channel(%d) \n",
 		dev->ifindex, channel_type, _chan));
 #ifdef  BRCM_RSDB
