@@ -838,6 +838,9 @@ struct bcm_cfg80211 {
 	u32 roam_count;
 #endif /* DHD_ENABLE_BIGDATA_LOGGING */
 	u16 ap_oper_channel;
+#ifdef WL_VIRTUAL_APSTA
+	u16 ap_req_channel;
+#endif
 	bool revert_ndo_disable;
 #if defined(SUPPORT_RANDOM_MAC_SCAN)
 	bool random_mac_enabled;
