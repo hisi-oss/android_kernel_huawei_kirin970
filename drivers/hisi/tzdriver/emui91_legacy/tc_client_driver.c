@@ -1275,14 +1275,14 @@ static int __crypto_aescbc_key256(uint8_t *output, const uint8_t *input,
 	if (ret) {
 		tloge("crypto_skcipher_setkey failed. %d\n", ret);
 		skcipher_request_free(req);
-		crypto_free_cipher(skcipher);
+		crypto_free_skcipher(skcipher);
 		return -EFAULT;
 	}
 
 	if (EOK != memcpy_s(temp_iv, IV_BYTESIZE, iv, IV_BYTESIZE)) {
 		tloge("memcpy_s failed\n");
 		skcipher_request_free(req);
-		crypto_free_cipher(skcipher);
+		crypto_free_skcipher(skcipher);
 		return -EFAULT;
 	}
 

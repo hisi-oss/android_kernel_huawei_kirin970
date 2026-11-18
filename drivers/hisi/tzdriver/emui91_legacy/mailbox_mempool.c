@@ -1,3 +1,4 @@
+#include <linux/log2.h>
 #include <linux/list.h>
 #include <linux/sizes.h>
 #include <linux/mm.h>
@@ -20,7 +21,7 @@
 #include <securec.h>
 
 #define MAILBOX_PAGE_MAX (MAILBOX_POOL_SIZE >> PAGE_SHIFT)
-#define MAILBOX_ORDER_MAX get_order(MAILBOX_POOL_SIZE)
+#define MAILBOX_ORDER_MAX order_base_2(MAILBOX_PAGE_MAX)
 
 struct mb_page_t {
 	struct list_head node;
