@@ -1024,6 +1024,15 @@ static void elf_hwcap_fixup(void)
 #endif /* ARM64_ERRATUM_1742098 */
 }
 
+#ifdef CONFIG_HHEE
+#include <linux/hisi/hkip.h>
+
+static bool has_hhee(const struct arm64_cpu_capabilities *entry, int __unused)
+{
+	return hhee_is_present();
+}
+#endif
+
 static const struct arm64_cpu_capabilities arm64_features[] = {
 	{
 		.desc = "GIC system register CPU interface",
@@ -1088,6 +1097,14 @@ static const struct arm64_cpu_capabilities arm64_features[] = {
 		.matches = cpufeature_pan_not_uao,
 	},
 #endif /* CONFIG_ARM64_PAN */
+#ifdef CONFIG_HHEE
+	{
+		.desc = "HKIP Hypervisor Execution Environment",
+		.capability = ARM64_HAS_HHEE,
+		.type = ARM64_CPUCAP_SYSTEM_FEATURE,
+		.matches = has_hhee,
+	},
+#endif
 #ifdef CONFIG_ARM64_VHE
 	{
 		.desc = "Virtualization Host Extensions",
