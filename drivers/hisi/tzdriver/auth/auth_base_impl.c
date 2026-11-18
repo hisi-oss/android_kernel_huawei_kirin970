@@ -48,9 +48,6 @@ struct mutex g_shash_handle_lock;
 
 #ifdef CONFIG_SELINUX_ADAPT
 
-int security_context_to_sid(const char *scontext, u32 scontext_len,
-	u32 *out_sid, gfp_t gfp);
-
 int check_proc_selinux_access(struct task_struct *task, const char *context)
 {
 	u32 sid;
@@ -61,7 +58,7 @@ int check_proc_selinux_access(struct task_struct *task, const char *context)
 		return -EACCES;
 
 	security_task_getsecid(task, &sid);
-	rc = security_context_to_sid(context, strlen(context), &tid, GFP_KERNEL);
+	rc = security_secctx_to_secid(context, strlen(context), &tid);
 	if (rc) {
 		tloge("convert context to sid failed\n");
 		return rc;
