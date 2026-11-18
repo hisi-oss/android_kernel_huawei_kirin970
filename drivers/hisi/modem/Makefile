@@ -3,6 +3,7 @@ ifneq ($(choose_variant_modem),)
 export choose_variant_modem
 endif
 -include $(srctree)/drivers/hisi/modem/config/product/$(OBB_PRODUCT_NAME)/config/balong_product_config.mk
+subdir-ccflags-y += -Wno-typedef-redefinition -Wno-pragma-pack -Wno-invalid-source-encoding
 subdir-ccflags-y += -I$(srctree)/drivers/hisi/tzdriver/libhwsecurec/
 subdir-ccflags-y += -I$(srctree)/drivers/hisi/modem/platform/ccore/$(CFG_PLATFORM)/
 subdir-ccflags-y += -I$(srctree)/drivers/hisi/modem/platform/dsp/$(CFG_PLATFORM)/

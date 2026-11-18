@@ -57,7 +57,7 @@
 #include <linux/module.h>
 #include <linux/proc_fs.h>
 #include <linux/kallsyms.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #else
 #include "RnicLinuxInterface.h"
 #endif

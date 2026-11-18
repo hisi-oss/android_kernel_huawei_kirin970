@@ -77,7 +77,7 @@
 #include <linux/nsproxy.h>
 #include <linux/magic.h>
 #include <linux/slab.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <asm/unistd.h>
 #include <net/compat.h>
 #include <net/wext.h>
@@ -98,7 +98,7 @@
 #include <linux/errno.h>
 #include <linux/string.h>
 #include <asm/processor.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/in.h>
 
 #include <linux/inet.h>

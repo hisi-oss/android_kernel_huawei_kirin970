@@ -58,7 +58,7 @@
 #include <linux/sched.h>
 #include <linux/device.h>
 #include <linux/slab.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/cdev.h>
 #include <linux/proc_fs.h>
 #include <product_config.h>

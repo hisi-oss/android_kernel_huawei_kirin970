@@ -191,7 +191,9 @@ taf-objs += comm/src/acore/dms/src/dms_ndis.o
 
 ifeq ($(CFG_FEATURE_BASTET), FEATURE_ON)
 taf-objs += comm/src/acore/bastet/src/BastetInit.o
+ifeq ($(CONFIG_HUAWEI_BASTET),y)
 taf-objs += comm/src/acore/bastet/src/BastetComm.o
+endif
 endif
 
 

@@ -66,7 +66,7 @@
 #include <linux/module.h>
 #include <linux/proc_fs.h>
 #include <linux/kallsyms.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <asm-generic/errno-base.h>
 #include <kernel.h>
 #endif
