@@ -229,4 +229,15 @@ config BLK_MQ_RDMA
 	depends on BLOCK && INFINIBAND
 	default y
 
+config PARTITION_TABLE
+	bool "hisi partition"
+	default n
+
+config HISI_PARTITION_KIRIN970
+	bool "kirin970 partition"
+	depends on PARTITION_TABLE
+	default n
+	help
+	  config partition for kirin970 platform
+
 source block/Kconfig.iosched
