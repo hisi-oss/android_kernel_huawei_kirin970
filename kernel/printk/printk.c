@@ -274,6 +274,28 @@ static struct console *exclusive_console;
 static struct console_cmdline console_cmdline[MAX_CMDLINECONSOLES];
 
 static int preferred_console = -1;
+
+#ifdef CONFIG_ARCH_HISI
+int get_console_index(void)
+{
+	if (preferred_console != -1 && preferred_console < MAX_CMDLINECONSOLES)
+		return console_cmdline[preferred_console].index;
+
+	return -1;
+}
+
+int get_console_name(char *name, int name_buf_len)
+{
+	if (!name || name_buf_len <= 0)
+		return -1;
+
+	if (preferred_console != -1 && preferred_console < MAX_CMDLINECONSOLES)
+		strscpy(name, console_cmdline[preferred_console].name,
+			name_buf_len);
+
+	return 0;
+}
+#endif
 int console_set_on_cmdline;
 EXPORT_SYMBOL(console_set_on_cmdline);
 
@@ -439,6 +461,18 @@ static u32 clear_idx;
 static char __log_buf[__LOG_BUF_LEN] __aligned(LOG_ALIGN);
 static char *log_buf = __log_buf;
 static u32 log_buf_len = __LOG_BUF_LEN;
+#ifdef CONFIG_HISI_BB
+char *hisirdr_ex_log_buf = __log_buf;
+u32 hisirdr_ex_log_buf_len = __LOG_BUF_LEN;
+u32 *hisirdr_ex_log_first_idx = &log_first_idx;
+u32 *hisirdr_ex_log_next_idx = &log_next_idx;
+#endif
+
+u64 hisi_getcurtime(void)
+{
+	return local_clock();
+}
+EXPORT_SYMBOL(hisi_getcurtime);
 
 /* Return log buffer address */
 char *log_buf_addr_get(void)

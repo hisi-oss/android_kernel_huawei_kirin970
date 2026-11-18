@@ -547,4 +547,13 @@ static inline void printk_deferred_exit(void)
 }
 #endif
 
+u64 hisi_getcurtime(void);
+
+#ifdef CONFIG_HISI_BB
+extern char *hisirdr_ex_log_buf;
+extern u32 hisirdr_ex_log_buf_len;
+extern u32 *hisirdr_ex_log_first_idx;
+extern u32 *hisirdr_ex_log_next_idx;
+#endif
+
 #endif
