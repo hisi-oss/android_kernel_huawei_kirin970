@@ -6,7 +6,7 @@
  */
 
 #include "load_image.h"
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/fs.h>
 #include <linux/module.h>
 #include <linux/mutex.h>

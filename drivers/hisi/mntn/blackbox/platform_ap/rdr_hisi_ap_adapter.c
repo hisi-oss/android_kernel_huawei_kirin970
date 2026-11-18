@@ -154,8 +154,6 @@ static char g_trace_buffer_modu[HK_MAX][AMNTN_MODULE_COMP_LEN] = {
 
 static struct log_buf_dump_info *g_logbuff_dump_info = NULL;
 
-int decode_log_buff(char *dst, size_t size, const char *src);
-
 u64 get_hisiap_addr(void)
 {
 	return g_hisiap_addr;
@@ -1066,61 +1064,6 @@ void save_bl31_exc_memory(void)
 		BB_PRINT_ERR("[%s], save bl31_mntn_memory.bin error, ret = %d\n", __func__, iret);
 }
 
-int rdr_save_logbuff_memory(const char *dst, const char *src)
-{
-	long fddst = -1;
-	long fdsrc = -1;
-	char *src_buf = NULL;
-	char *dst_buf = NULL;
-	int ret = -1;
-
-	fdsrc = SYS_OPEN(src, O_RDONLY, FILE_LIMIT);
-	if (fdsrc < 0) {
-		BB_PRINT_ERR("rdr:%s():open %s failed\n", __func__, src);
-		goto err_fdsrc;
-	}
-	fddst = SYS_OPEN(dst, O_CREAT | O_WRONLY, FILE_LIMIT);
-	if (fddst < 0) {
-		BB_PRINT_ERR("rdr:%s():open %s failed\n", __func__, dst);
-		goto err_fddst;
-	}
-
-	src_buf = vmalloc(SRC_LOG_BUFF_LEN);
-	if (!src_buf) {
-		BB_PRINT_ERR("rdr:%s():vmalloc for reading fail\n", __func__);
-		goto err_src_buf;
-	}
-	dst_buf = vmalloc(DST_LOG_BUFF_LEN);
-	if (!dst_buf) {
-		BB_PRINT_ERR("rdr:%s():vmalloc for writing fail\n", __func__);
-		goto err_dst_buf;
-	}
-
-	if (SYS_READ(fdsrc, src_buf, SRC_LOG_BUFF_LEN) <= 0)
-		goto err_other;
-
-	ret = decode_log_buff(dst_buf, DST_LOG_BUFF_LEN, src_buf);
-	if (ret <= 0)
-		goto err_other;
-
-	if (SYS_WRITE(fddst, dst_buf, ret) <= 0) {
-		BB_PRINT_ERR("rdr:%s():write %s failed\n", __func__, dst);
-		goto err_other;
-	}
-
-	ret = 0;
-err_other:
-	vfree(dst_buf);
-err_dst_buf:
-	vfree(src_buf);
-err_src_buf:
-	SYS_CLOSE(fddst);
-err_fddst:
-	SYS_CLOSE(fdsrc);
-err_fdsrc:
-	return ret;
-}
-
 void save_logbuff_memory(void)
 {
 	int iret;
@@ -1162,13 +1105,9 @@ void save_logbuff_memory(void)
 		return;
 	}
 
-	if (rdr_save_logbuff_memory(dst_str, SRC_LOGBUFFER_MEMORY)) {
-		BB_PRINT_ERR("%s:save decode logbuff fail\n", __func__);
-		mntn_filesys_rm_file(dst_str);
-		iret = rdr_copy_file_apend(dst_str, SRC_LOGBUFFER_MEMORY);
-		if (iret)
-			BB_PRINT_ERR("[%s], save bin failed\n", __func__);
-	}
+	iret = rdr_copy_file_apend(dst_str, SRC_LOGBUFFER_MEMORY);
+	if (iret)
+		BB_PRINT_ERR("[%s], save bin failed\n", __func__);
 }
 
 #ifdef CONFIG_HHEE

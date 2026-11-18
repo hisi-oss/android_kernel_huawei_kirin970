@@ -4,7 +4,7 @@
  * Create: 2017/10/19
  */
 
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/cred.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>

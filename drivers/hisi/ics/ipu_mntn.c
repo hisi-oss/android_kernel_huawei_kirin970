@@ -8,7 +8,7 @@
 #include <linux/kthread.h>
 #include <linux/workqueue.h>
 #include <linux/errno.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <asm/compiler.h>
 #include <mntn_subtype_exception.h>
 #include <mntn_public_interface.h>

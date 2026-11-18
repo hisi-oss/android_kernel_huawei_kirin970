@@ -212,13 +212,13 @@ static ssize_t perfhub_store(struct kobject *kobj, struct kobj_attribute *attr, 
 		return -EINVAL;
 	}
 
-	ret = strict_strtol(pstrmask, 16, &cpumask);  // 16 is local used
+	ret = kstrtol(pstrmask, 16, &cpumask);  // 16 is local used
 	if (ret != 0) {
 		pr_err("invalid pstrmask, ret = %d\n", ret);
 		return -EINVAL;
 	}
 
-	ret = strict_strtol(pstrchr, 10, &pid);  // 10 is local used
+	ret = kstrtol(pstrchr, 10, &pid);  // 10 is local used
 	if (ret != 0) {
 		pr_err("invalid pstrchr, pid is :%ld, ret = %d\n", pid, ret);
 		return -EINVAL;

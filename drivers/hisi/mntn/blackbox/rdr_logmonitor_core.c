@@ -576,11 +576,7 @@ out:
 	return 0;
 }
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0))
 static void rdr_add_logpath_list(const char *path, struct timespec64 *time)
-#else
-static void rdr_add_logpath_list(const char *path, struct timespec *time)
-#endif
 {
 	struct logpath_info_s *lp_info = NULL;
 	u32 len;

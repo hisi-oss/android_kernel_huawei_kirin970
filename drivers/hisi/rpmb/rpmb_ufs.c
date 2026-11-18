@@ -12,7 +12,7 @@
 #include <linux/hisi/rpmb.h>
 #include <linux/version.h>
 
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <scsi/sg.h>
 
 #include "vendor_rpmb.h"

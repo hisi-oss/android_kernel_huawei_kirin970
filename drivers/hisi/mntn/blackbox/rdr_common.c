@@ -30,6 +30,7 @@
 #include <linux/slab.h>
 #include <linux/io.h>
 #include <linux/version.h>
+#include <linux/utsname.h>
 #include <linux/export.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -124,8 +125,32 @@ out:
 }
 #define TIMELEN 8
 #define DATELEN 11
-/* Kernel native interface in version.c, but not declared in version.h */
-extern int get_kernel_build_time(char *blddt, int dtlen, char *bldtm, int tmlen);
+
+/* Parse "Mon DD HH:MM:SS TZ YYYY" from UTS_VERSION */
+static int get_kernel_build_time(char *blddt, int dtlen, char *bldtm, int tmlen)
+{
+	static const char * const months[] = { "Jan", "Feb", "Mar", "Apr",
+		"May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+	const char *v = init_utsname()->version;
+	char mon[4], tm[TIMELEN + 1], tz[8];
+	char buf[DATELEN + 1];
+	int day, year, i;
+
+	for (; *v; v++) {
+		if (sscanf(v, "%3s %d %8s %7s %d", mon, &day, tm, tz, &year) != 5)
+			continue;
+		for (i = 0; i < ARRAY_SIZE(months); i++) {
+			if (strcmp(mon, months[i]))
+				continue;
+			snprintf(buf, sizeof(buf), "%s %02d %04d", mon, day, year);
+			memcpy(blddt, buf, min(dtlen, DATELEN));
+			memcpy(bldtm, tm, min(tmlen, TIMELEN));
+			return 0;
+		}
+	}
+
+	return -EINVAL;
+}
 
 void rdr_get_builddatetime(u8 *out, u32 out_len)
 {
@@ -420,7 +445,8 @@ int rdr_get_reboot_state(void)
 
 int rdr_set_saving_state(int state)
 {
-	return atomic_set(&bb_in_saving, state);
+	atomic_set(&bb_in_saving, state);
+	return 0;
 }
 
 int rdr_get_restoring_state(void)

@@ -39,7 +39,7 @@
 #include <linux/pm_wakeup.h>
 #include <linux/clk.h>
 #include <linux/hwspinlock.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <asm/io.h>
 #include <linux/kfifo.h>
 #include <linux/irq.h>

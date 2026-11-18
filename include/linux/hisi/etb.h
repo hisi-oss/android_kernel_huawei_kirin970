@@ -74,7 +74,9 @@
 #define ETM_SOC_AO_SCTRL_SC_ALWAYSON_SYS_CTRL1_ADDR \
 	SOC_AO_SCTRL_SC_ALWAYSON_SYS_CTRL1_ADDR(SOC_SC_ON_BASE_ADDR)
 
+#ifndef BIT
 #define BIT(nr) (1UL << (nr))
+#endif
 
 #define REG_SET_BIT(reg, bit)	do{writel((readl(reg) |BIT(bit)),reg);}while(0)
 #define REG_CLEAR_BIT(reg, bit)	do{writel((readl(reg) & ~(BIT(bit))),reg);}while(0)

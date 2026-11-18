@@ -1057,7 +1057,10 @@ static bool is_modem_exception(void)
 	unsigned long module_start, module_end;
 
 	BB_PRINT_ERR("%s start\n", __func__);
-	modem_module = find_hisi_module("balong_modem", strlen("balong_modem"));
+	if (!mutex_trylock(&module_mutex))
+		return false;
+	modem_module = find_module("balong_modem");
+	mutex_unlock(&module_mutex);
 	if (!modem_module) {
 		BB_PRINT_ERR("modem ko module no found\n");
 		return false;
