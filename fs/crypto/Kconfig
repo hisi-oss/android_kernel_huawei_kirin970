@@ -24,6 +24,17 @@ config FS_ENCRYPTION_ALGS
 	select CRYPTO_SHA512
 	select CRYPTO_XTS
 
+config FS_ENCRYPTION_HW_CONTEXT
+	bool "Huawei EMUI encryption context"
+	depends on FS_ENCRYPTION
+	select CRYPTO_AES
+	select CRYPTO_GCM
+	help
+	  Support the encryption context used by Huawei EMUI kernels for v1
+	  policies, where the per-file key is stored wrapped with AES-256-GCM
+	  instead of being derived from a nonce.  New v1 contexts are created
+	  in this format so the files stay readable by the vendor kernel.
+
 config FS_ENCRYPTION_INLINE_CRYPT
 	bool "Enable fscrypt to use inline crypto"
 	depends on FS_ENCRYPTION && BLK_INLINE_ENCRYPTION

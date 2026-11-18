@@ -20,6 +20,7 @@
  *    managed alongside the master keys in the filesystem-level keyring)
  */
 
+#include <crypto/aead.h>
 #include <crypto/algapi.h>
 #include <crypto/skcipher.h>
 #include <keys/user-type.h>
@@ -288,8 +289,162 @@ out:
 	return err;
 }
 
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+/* AES-256-GCM wrap (64 -> 80 bytes) or unwrap (80 -> 64 bytes) a per-file key */
+static int fscrypt_hw_gcm(const u8 *master_key, const u8 *in, u8 *out,
+			  const u8 *iv, bool enc)
+{
+	const unsigned int len = FSCRYPT_HW_FILE_KEY_SIZE + FSCRYPT_HW_GCM_TAG_SIZE;
+	struct crypto_aead *tfm;
+	struct aead_request *req = NULL;
+	struct scatterlist sg;
+	DECLARE_CRYPTO_WAIT(wait);
+	u8 *buf = NULL, *ivbuf = NULL;
+	int err;
+
+	tfm = crypto_alloc_aead("gcm(aes)", 0, 0);
+	if (IS_ERR(tfm))
+		return PTR_ERR(tfm);
+
+	err = crypto_aead_setauthsize(tfm, FSCRYPT_HW_GCM_TAG_SIZE);
+	if (!err)
+		err = crypto_aead_setkey(tfm, master_key, FSCRYPT_HW_GCM_KEY_SIZE);
+	if (err)
+		goto out;
+
+	err = -ENOMEM;
+	buf = kmemdup(in, len, GFP_NOFS);
+	ivbuf = kmemdup(iv, FSCRYPT_HW_IV_SIZE, GFP_NOFS);
+	req = aead_request_alloc(tfm, GFP_NOFS);
+	if (!buf || !ivbuf || !req)
+		goto out;
+
+	sg_init_one(&sg, buf, len);
+	aead_request_set_callback(req, CRYPTO_TFM_REQ_MAY_BACKLOG |
+				  CRYPTO_TFM_REQ_MAY_SLEEP,
+				  crypto_req_done, &wait);
+	aead_request_set_ad(req, 0);
+	aead_request_set_crypt(req, &sg, &sg,
+			       enc ? FSCRYPT_HW_FILE_KEY_SIZE : len, ivbuf);
+	err = crypto_wait_req(enc ? crypto_aead_encrypt(req) :
+				    crypto_aead_decrypt(req), &wait);
+	if (!err)
+		memcpy(out, buf, enc ? len : FSCRYPT_HW_FILE_KEY_SIZE);
+out:
+	aead_request_free(req);
+	kzfree(buf);
+	kfree(ivbuf);
+	crypto_free_aead(tfm);
+	return err;
+}
+
+/* v1 policy, Huawei context: unwrap the file's encryption key */
+static int setup_v1_file_key_hw(struct fscrypt_info *ci,
+				const u8 *raw_master_key)
+{
+	u8 *file_key;
+	int err;
+
+	if (ci->ci_policy.v1.flags & FSCRYPT_POLICY_FLAG_DIRECT_KEY)
+		return -EINVAL;
+
+	file_key = kmalloc(FSCRYPT_HW_FILE_KEY_SIZE, GFP_NOFS);
+	if (!file_key)
+		return -ENOMEM;
+
+	err = fscrypt_hw_gcm(raw_master_key, ci->ci_hw_wrapped_key, file_key,
+			     ci->ci_hw_iv, false);
+	if (err == -EBADMSG)
+		err = -ENOKEY;
+	if (!err)
+		err = fscrypt_set_per_file_enc_key(ci, file_key);
+	kzfree(file_key);
+	return err;
+}
+
+static int fscrypt_hw_wrap_new_key(struct fscrypt_context_hw *ctx,
+				   const u8 *raw_master_key)
+{
+	u8 *file_key;
+	int err;
+
+	file_key = kmalloc(sizeof(ctx->wrapped_key), GFP_NOFS);
+	if (!file_key)
+		return -ENOMEM;
+
+	get_random_bytes(file_key, FSCRYPT_HW_FILE_KEY_SIZE);
+	memset(file_key + FSCRYPT_HW_FILE_KEY_SIZE, 0, FSCRYPT_HW_GCM_TAG_SIZE);
+	get_random_bytes(ctx->iv, sizeof(ctx->iv));
+	err = fscrypt_hw_gcm(raw_master_key, file_key, ctx->wrapped_key,
+			     ctx->iv, true);
+	kzfree(file_key);
+	return err;
+}
+
+/*
+ * Create a Huawei context for a v1 policy.  The master key must be present,
+ * either in the filesystem keyring or in the caller's subscribed keyrings.
+ */
+int fscrypt_new_hw_context(struct fscrypt_context_hw *ctx,
+			   const struct fscrypt_policy_v1 *policy,
+			   struct super_block *sb)
+{
+	struct fscrypt_key_specifier mk_spec;
+	const struct fscrypt_key *payload;
+	struct fscrypt_master_key *mk;
+	struct key *key;
+	int err;
+
+	ctx->version = FSCRYPT_CONTEXT_V2;
+	ctx->contents_encryption_mode = policy->contents_encryption_mode;
+	ctx->filenames_encryption_mode = policy->filenames_encryption_mode;
+	ctx->flags = policy->flags;
+	memcpy(ctx->master_key_descriptor, policy->master_key_descriptor,
+	       sizeof(ctx->master_key_descriptor));
+
+	mk_spec.type = FSCRYPT_KEY_SPEC_TYPE_DESCRIPTOR;
+	memcpy(mk_spec.u.descriptor, policy->master_key_descriptor,
+	       FSCRYPT_KEY_DESCRIPTOR_SIZE);
+	key = fscrypt_find_master_key(sb, &mk_spec);
+	if (!IS_ERR(key)) {
+		mk = key->payload.data[0];
+		down_read(&mk->mk_secret_sem);
+		if (is_master_key_secret_present(&mk->mk_secret) &&
+		    mk->mk_secret.size >= FSCRYPT_HW_GCM_KEY_SIZE)
+			err = fscrypt_hw_wrap_new_key(ctx, mk->mk_secret.raw);
+		else
+			err = -ENOKEY;
+		up_read(&mk->mk_secret_sem);
+		key_put(key);
+		return err;
+	}
+	if (key != ERR_PTR(-ENOKEY))
+		return PTR_ERR(key);
+
+	key = find_and_lock_process_key(FSCRYPT_KEY_DESC_PREFIX,
+					policy->master_key_descriptor,
+					FSCRYPT_HW_GCM_KEY_SIZE, &payload);
+	if (key == ERR_PTR(-ENOKEY) && sb->s_cop->key_prefix)
+		key = find_and_lock_process_key(sb->s_cop->key_prefix,
+						policy->master_key_descriptor,
+						FSCRYPT_HW_GCM_KEY_SIZE,
+						&payload);
+	if (IS_ERR(key))
+		return PTR_ERR(key);
+
+	err = fscrypt_hw_wrap_new_key(ctx, payload->raw);
+	up_read(&key->sem);
+	key_put(key);
+	return err;
+}
+#endif
+
 int fscrypt_setup_v1_file_key(struct fscrypt_info *ci, const u8 *raw_master_key)
 {
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+	if (ci->ci_hw_ctx)
+		return setup_v1_file_key_hw(ci, raw_master_key);
+#endif
 	if (ci->ci_policy.v1.flags & FSCRYPT_POLICY_FLAG_DIRECT_KEY)
 		return setup_v1_file_key_direct(ci, raw_master_key);
 	else

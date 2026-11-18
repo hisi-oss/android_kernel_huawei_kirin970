@@ -45,6 +45,27 @@ struct fscrypt_context_v2 {
 	u8 nonce[FS_KEY_DERIVATION_NONCE_SIZE];
 };
 
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+#define FSCRYPT_HW_FILE_KEY_SIZE	64
+#define FSCRYPT_HW_GCM_TAG_SIZE		16
+#define FSCRYPT_HW_GCM_KEY_SIZE		32
+#define FSCRYPT_HW_IV_SIZE		16
+
+/*
+ * Huawei EMUI context of a v1 policy: the per-file key is random and stored
+ * wrapped with AES-256-GCM under the first 32 bytes of the master key.
+ */
+struct fscrypt_context_hw {
+	u8 version; /* FSCRYPT_CONTEXT_V2 */
+	u8 contents_encryption_mode;
+	u8 filenames_encryption_mode;
+	u8 flags;
+	u8 master_key_descriptor[FSCRYPT_KEY_DESCRIPTOR_SIZE];
+	u8 wrapped_key[FSCRYPT_HW_FILE_KEY_SIZE + FSCRYPT_HW_GCM_TAG_SIZE];
+	u8 iv[FSCRYPT_HW_IV_SIZE];
+} __packed;
+#endif
+
 /*
  * fscrypt_context - the encryption context of an inode
  *
@@ -59,6 +80,9 @@ union fscrypt_context {
 	u8 version;
 	struct fscrypt_context_v1 v1;
 	struct fscrypt_context_v2 v2;
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+	struct fscrypt_context_hw hw;
+#endif
 };
 
 /*
@@ -78,11 +102,23 @@ static inline int fscrypt_context_size(const union fscrypt_context *ctx)
 	return 0;
 }
 
+static inline bool fscrypt_context_is_hw(const union fscrypt_context *ctx,
+					 int ctx_size)
+{
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+	BUILD_BUG_ON(sizeof(ctx->hw) != 108);
+	return ctx_size == sizeof(ctx->hw) && ctx->version == FSCRYPT_CONTEXT_V2;
+#else
+	return false;
+#endif
+}
+
 /* Check whether an fscrypt_context has a recognized version number and size */
 static inline bool fscrypt_context_is_valid(const union fscrypt_context *ctx,
 					    int ctx_size)
 {
-	return ctx_size >= 1 && ctx_size == fscrypt_context_size(ctx);
+	return fscrypt_context_is_hw(ctx, ctx_size) ||
+	       (ctx_size >= 1 && ctx_size == fscrypt_context_size(ctx));
 }
 
 /* Retrieve the context's nonce, assuming the context was already validated */
@@ -246,6 +282,13 @@ struct fscrypt_info {
 
 	/* This inode's nonce, copied from the fscrypt_context */
 	u8 ci_nonce[FS_KEY_DERIVATION_NONCE_SIZE];
+
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+	/* Wrapped per-file key of a Huawei context */
+	bool ci_hw_ctx;
+	u8 ci_hw_wrapped_key[FSCRYPT_HW_FILE_KEY_SIZE + FSCRYPT_HW_GCM_TAG_SIZE];
+	u8 ci_hw_iv[FSCRYPT_HW_IV_SIZE];
+#endif
 
 	/* Hashed inode number.  Only set for IV_INO_LBLK_32 */
 	u32 ci_hashed_ino;
@@ -609,6 +652,12 @@ int fscrypt_setup_v1_file_key(struct fscrypt_info *ci,
 			      const u8 *raw_master_key);
 
 int fscrypt_setup_v1_file_key_via_subscribed_keyrings(struct fscrypt_info *ci);
+
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+int fscrypt_new_hw_context(struct fscrypt_context_hw *ctx,
+			   const struct fscrypt_policy_v1 *policy,
+			   struct super_block *sb);
+#endif
 
 /* policy.c */
 

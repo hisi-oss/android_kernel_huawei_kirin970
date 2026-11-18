@@ -502,6 +502,7 @@ int fscrypt_get_encryption_info(struct inode *inode)
 	union fscrypt_context ctx;
 	struct fscrypt_mode *mode;
 	struct key *master_key = NULL;
+	int ctx_size;
 	int res;
 
 	if (fscrypt_has_encryption_key(inode))
@@ -533,15 +534,26 @@ int fscrypt_get_encryption_info(struct inode *inode)
 
 	crypt_info->ci_inode = inode;
 
-	res = fscrypt_policy_from_context(&crypt_info->ci_policy, &ctx, res);
+	ctx_size = res;
+	res = fscrypt_policy_from_context(&crypt_info->ci_policy, &ctx,
+					  ctx_size);
 	if (res) {
 		fscrypt_warn(inode,
 			     "Unrecognized or corrupt encryption context");
 		goto out;
 	}
 
-	memcpy(crypt_info->ci_nonce, fscrypt_context_nonce(&ctx),
-	       FS_KEY_DERIVATION_NONCE_SIZE);
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+	if (fscrypt_context_is_hw(&ctx, ctx_size)) {
+		crypt_info->ci_hw_ctx = true;
+		memcpy(crypt_info->ci_hw_wrapped_key, ctx.hw.wrapped_key,
+		       sizeof(crypt_info->ci_hw_wrapped_key));
+		memcpy(crypt_info->ci_hw_iv, ctx.hw.iv,
+		       sizeof(crypt_info->ci_hw_iv));
+	} else
+#endif
+		memcpy(crypt_info->ci_nonce, fscrypt_context_nonce(&ctx),
+		       FS_KEY_DERIVATION_NONCE_SIZE);
 
 	if (!fscrypt_supported_policy(&crypt_info->ci_policy, inode)) {
 		res = -EINVAL;

@@ -225,10 +225,11 @@ bool fscrypt_supported_policy(const union fscrypt_policy *policy_u,
  * Create an fscrypt_context for an inode that is being assigned the given
  * encryption policy.  A new nonce is randomly generated.
  *
- * Return: the size of the new context in bytes.
+ * Return: the size of the new context in bytes, or a negative error code.
  */
 static int fscrypt_new_context_from_policy(union fscrypt_context *ctx_u,
-					   const union fscrypt_policy *policy_u)
+					   const union fscrypt_policy *policy_u,
+					   struct super_block *sb)
 {
 	memset(ctx_u, 0, sizeof(*ctx_u));
 
@@ -236,6 +237,11 @@ static int fscrypt_new_context_from_policy(union fscrypt_context *ctx_u,
 	case FSCRYPT_POLICY_V1: {
 		const struct fscrypt_policy_v1 *policy = &policy_u->v1;
 		struct fscrypt_context_v1 *ctx = &ctx_u->v1;
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+		int err = fscrypt_new_hw_context(&ctx_u->hw, policy, sb);
+
+		return err ? err : sizeof(ctx_u->hw);
+#endif
 
 		ctx->version = FSCRYPT_CONTEXT_V1;
 		ctx->contents_encryption_mode =
@@ -289,6 +295,24 @@ int fscrypt_policy_from_context(union fscrypt_policy *policy_u,
 				int ctx_size)
 {
 	memset(policy_u, 0, sizeof(*policy_u));
+
+#ifdef CONFIG_FS_ENCRYPTION_HW_CONTEXT
+	if (fscrypt_context_is_hw(ctx_u, ctx_size)) {
+		const struct fscrypt_context_hw *ctx = &ctx_u->hw;
+		struct fscrypt_policy_v1 *policy = &policy_u->v1;
+
+		policy->version = FSCRYPT_POLICY_V1;
+		policy->contents_encryption_mode =
+			ctx->contents_encryption_mode;
+		policy->filenames_encryption_mode =
+			ctx->filenames_encryption_mode;
+		policy->flags = ctx->flags;
+		memcpy(policy->master_key_descriptor,
+		       ctx->master_key_descriptor,
+		       sizeof(policy->master_key_descriptor));
+		return 0;
+	}
+#endif
 
 	if (!fscrypt_context_is_valid(ctx_u, ctx_size))
 		return -EINVAL;
@@ -395,7 +419,9 @@ static int set_encryption_policy(struct inode *inode,
 		return -EINVAL;
 	}
 
-	ctxsize = fscrypt_new_context_from_policy(&ctx, policy);
+	ctxsize = fscrypt_new_context_from_policy(&ctx, policy, inode->i_sb);
+	if (ctxsize < 0)
+		return ctxsize;
 
 	return inode->i_sb->s_cop->set_context(inode, &ctx, ctxsize, NULL);
 }
@@ -528,6 +554,8 @@ int fscrypt_ioctl_get_nonce(struct file *filp, void __user *arg)
 		return ret;
 	if (!fscrypt_context_is_valid(&ctx, ret))
 		return -EINVAL;
+	if (fscrypt_context_is_hw(&ctx, ret))
+		return -EOPNOTSUPP;
 	if (copy_to_user(arg, fscrypt_context_nonce(&ctx),
 			 FS_KEY_DERIVATION_NONCE_SIZE))
 		return -EFAULT;
@@ -631,7 +659,10 @@ int fscrypt_inherit_context(struct inode *parent, struct inode *child,
 	if (ci == NULL)
 		return -ENOKEY;
 
-	ctxsize = fscrypt_new_context_from_policy(&ctx, &ci->ci_policy);
+	ctxsize = fscrypt_new_context_from_policy(&ctx, &ci->ci_policy,
+						  parent->i_sb);
+	if (ctxsize < 0)
+		return ctxsize;
 
 	BUILD_BUG_ON(sizeof(ctx) != FSCRYPT_SET_CONTEXT_MAX_SIZE);
 	res = parent->i_sb->s_cop->set_context(child, &ctx, ctxsize, fs_data);
