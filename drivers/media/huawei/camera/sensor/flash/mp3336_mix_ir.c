@@ -1128,7 +1128,7 @@ static int hw_mp3336_mix_ir_param_check(char *buf, unsigned long *param,
 				else
 					base = 10; // decimal
 			}
-			if (strict_strtoul(token, base, &param[cnt]) != 0)
+			if (kstrtoul(token, base, &param[cnt]) != 0)
 				return -EINVAL;
 			token = strsep(&buf, " ");
 		} else {

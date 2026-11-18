@@ -4,7 +4,7 @@
  * Author: xialiang xialiang4@huawei.com
  * Create: 2020-06-08
  */
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/fdtable.h>
 #include <linux/in.h>
 #include <linux/inet.h>

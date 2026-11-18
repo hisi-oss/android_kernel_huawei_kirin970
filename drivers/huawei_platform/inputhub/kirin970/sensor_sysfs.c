@@ -264,7 +264,7 @@ static ssize_t attr_set_##TAGLOW##_selftest(struct device *dev, struct device_at
 	uint32_t subcmd;\
 	memset(&pkg_ap, 0, sizeof(pkg_ap));\
 	memset(&pkg_mcu, 0, sizeof(pkg_mcu));\
-	if (strict_strtoul(buf, 10, &val))\
+	if (kstrtoul(buf, 10, &val))\
 		return -EINVAL;\
 	if (1 == val) {\
 		pkg_ap.tag = TAG_##TAGUP;\
@@ -298,7 +298,7 @@ static ssize_t attr_set_##TAGLOW##_selftest(struct device *dev, struct device_at
 	struct read_info	pkg_mcu;\
 	memset(&pkg_ap, 0, sizeof(pkg_ap));\
 	memset(&pkg_mcu, 0, sizeof(pkg_mcu));\
-	if (strict_strtoul(buf, 10, &val))\
+	if (kstrtoul(buf, 10, &val))\
 		return -EINVAL;\
 	if (1 == val) {\
 		pkg_ap.tag = TAG_##TAGUP;\
@@ -524,7 +524,7 @@ static ssize_t i2c_rw_pi(struct device *dev, struct device_attribute *attr, cons
 	uint8_t bus_num = 0, i2c_address = 0, reg_add = 0, len = 0;
 	uint8_t rw = 0, buf_temp[DEBUG_DATA_LENGTH] = { 0 };
 
-	if (strict_strtoull(buf, 16, &val))
+	if (kstrtoull(buf, 16, &val))
 		return -EINVAL;
 
 	bus_num = (val >> 40) & 0xff;
@@ -590,7 +590,7 @@ static ssize_t i2c_rw16_pi(struct device *dev, struct device_attribute *attr, co
 	uint8_t bus_num = 0, i2c_address = 0, reg_add = 0, len = 0;
 	uint8_t rw = 0, buf_temp[3] = { 0 };
 
-	if (strict_strtoull(buf, 16, &val))
+	if (kstrtoull(buf, 16, &val))
 		return -EINVAL;
 
 	bus_num = (val >> 48) & 0xff;
@@ -785,7 +785,7 @@ static ssize_t attr_acc_calibrate_write(struct device *dev, struct device_attrib
 	memset(&acc_test,0,sizeof(acc_test));
 	#endif
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if ((1 != val) && (2 != val) && (3 != val) && (4 != val) && (5 != val) && (6 != val)) {
@@ -937,7 +937,7 @@ static ssize_t attr_gyro_calibrate_write(struct device *dev, struct device_attri
 	memset(&gyro_test,0,sizeof(gyro_test));
 	#endif
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if((val < 1) || (val > 7)) {
@@ -1173,7 +1173,7 @@ static ssize_t attr_ps_calibrate_write(struct device *dev, struct device_attribu
 		return count;
 	}
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 	if((val < PS_XTALK_CALIBRATE)||(val > TOF_OPEN)){
 		hwlog_err("set ps or tof calibrate val invalid,val=%lu\n", val);
@@ -1379,7 +1379,7 @@ static ssize_t attr_als_calibrate_write(struct device *dev, struct device_attrib
 		return count;
 	}
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if (1 != val && val != 2)
@@ -1536,7 +1536,7 @@ static ssize_t attr_cap_prox_calibrate_write(struct device *dev,
 	struct read_info pkg_mcu;
 
 	hwlog_info("attr_cap_prox_calibrate_write\n");
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if (strlen(sensor_chip_info[CAP_PROX]) == 0) {
@@ -1672,7 +1672,7 @@ static ssize_t attr_iom3_sr_test_store(struct device *dev, struct device_attribu
 	unsigned long val = 0;
 	unsigned long times = 0;
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	times = val;
@@ -1774,7 +1774,7 @@ static ssize_t attr_set_fingersense_enable(struct device *dev, struct device_att
 	unsigned long val = 0;
 	int ret = -1;
 
-	if (strict_strtoul(buf, 10, &val)) {
+	if (kstrtoul(buf, 10, &val)) {
 		hwlog_err("%s: finger sense enable val(%lu) invalid", __FUNCTION__, val);
 		return -EINVAL;
 	}
@@ -1921,7 +1921,7 @@ static ssize_t attr_set_##NAME##_enable(struct device *dev, struct device_attrib
 	struct read_info pkg_mcu;\
 	memset(&pkg_ap, 0, sizeof(pkg_ap));\
 	memset(&pkg_mcu, 0, sizeof(pkg_mcu));\
-	if (strict_strtoul(buf, 10, &val))\
+	if (kstrtoul(buf, 10, &val))\
 		return -EINVAL;\
 	if (1 == val) {\
 		pkg_ap.tag = TAG;\
@@ -1982,7 +1982,7 @@ static ssize_t attr_set_##NAME##_delay(struct device *dev, struct device_attribu
 		hwlog_err("send tag %d delay must be opend first! \n", TAG);\
 		return -EINVAL;\
 	} \
-	if (strict_strtoul(buf, 10, &val))\
+	if (kstrtoul(buf, 10, &val))\
 		return -EINVAL;\
 	if (val >= 10 && val < 1000) {\
 		pkg_ap.tag = TAG;\
@@ -2016,7 +2016,7 @@ static ssize_t attr_set_gsensor_gather_enable(struct device *dev, struct device_
 		.reserved[0] = TYPE_STANDARD	/*for step counter only*/
 	};
 
-	if (strict_strtoul(buf, 10, &enable))
+	if (kstrtoul(buf, 10, &enable))
 		return -EINVAL;
 
 	if ((enable != 0) && (enable != 1))
@@ -2131,7 +2131,7 @@ static ssize_t attr_set_pdr_delay(struct device *dev, struct device_attribute *a
 
 	memset(&pkg_ap, 0, sizeof(pkg_ap));
 	memset(&pkg_mcu, 0, sizeof(pkg_mcu));
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 	/*val define: xyyzzz x:0 start 1 update yy:precise zzz:interval*/
 	if (val == 0)
@@ -2217,7 +2217,7 @@ static ssize_t attr_set_sensor_test_mode(struct device *dev, struct device_attri
 {
 	unsigned long val = 0;
 	hwlog_info("%s +\n", __func__);
-	if (strict_strtoul(buf, 10, &val)) {
+	if (kstrtoul(buf, 10, &val)) {
 		hwlog_err("In %s! val = %lu\n", __func__, val);
 		return -EINVAL;
 	}
@@ -2833,7 +2833,7 @@ static ssize_t attr_handpress_calibrate_write(struct device *dev, struct device_
 
 	handpress_calibration_res = EXEC_FAIL;
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if (strlen(sensor_chip_info[HANDPRESS]) == 0) {

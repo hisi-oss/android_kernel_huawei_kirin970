@@ -210,7 +210,11 @@ bool is_ufstt_batch_mode(void)
 static int __ufstt_ppn_load(uint32_t lba, void *buf, uint32_t len)
 {
 	struct scsi_sense_hdr sshdr;
+#ifdef CONFIG_MAS_BLK
 	u64 flags = REQ_TT_RB;
+#else
+	u64 flags = 0;
+#endif
 
 	const char cmd[READ_BUFFER_CDB_LEN] = { UFSTT_READ_BUFFER,
 			       UFSTT_READ_BUFFER_ID,

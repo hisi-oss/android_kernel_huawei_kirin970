@@ -5,7 +5,7 @@
  * Create: 2017-04-20
  */
 #include "emcom/emcom_xengine.h"
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/fdtable.h>
 #include <linux/in.h>
 #include <linux/inet.h>

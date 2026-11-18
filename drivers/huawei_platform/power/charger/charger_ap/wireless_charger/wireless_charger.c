@@ -3337,7 +3337,7 @@ static ssize_t wireless_charge_sysfs_store(struct device *dev,
 		hwlog_info("[sysfs_store] kid=%d\n", dts->antifake_kid);
 		break;
 	case WIRELESS_CHARGE_SYSFS_EN_ENABLE:
-		if ((strict_strtol(buf, POWER_BASE_DEC, &val) < 0) ||
+		if ((kstrtol(buf, POWER_BASE_DEC, &val) < 0) ||
 			(val < 0) || (val > 1))
 			return -EINVAL;
 		di->sysfs_data.en_enable = val;
@@ -3351,13 +3351,13 @@ static ssize_t wireless_charge_sysfs_store(struct device *dev,
 		(void)wlrx_ic_set_fod_coef(WLTRX_IC_MAIN, buf);
 		break;
 	case WIRELESS_CHARGE_SYSFS_INTERFERENCE_SETTING:
-		if (strict_strtol(buf, POWER_BASE_DEC, &val) < 0)
+		if (kstrtol(buf, POWER_BASE_DEC, &val) < 0)
 			return -EINVAL;
 		hwlog_info("[sysfs_store] interference_settings: 0x%x\n", val);
 		wlrx_handle_intfr_settings((u8)val);
 		break;
 	case WIRELESS_CHARGE_SYSFS_RX_SUPPORT_MODE:
-		if ((strict_strtol(buf, POWER_BASE_HEX, &val) < 0) ||
+		if ((kstrtol(buf, POWER_BASE_HEX, &val) < 0) ||
 			(val < 0) || (val > WLC_RX_SP_ALL_MODE))
 			return -EINVAL;
 		if (!val)
@@ -3373,7 +3373,7 @@ static ssize_t wireless_charge_sysfs_store(struct device *dev,
 		wireless_set_thermal_ctrl((unsigned char)val);
 		break;
 	case WIRELESS_CHARGE_SYSFS_NVM_DATA:
-		if ((strict_strtol(buf, POWER_BASE_DEC, &val) < 0) || (val < 0))
+		if ((kstrtol(buf, POWER_BASE_DEC, &val) < 0) || (val < 0))
 			return -EINVAL;
 		di->sysfs_data.nvm_sec_no = val;
 		break;

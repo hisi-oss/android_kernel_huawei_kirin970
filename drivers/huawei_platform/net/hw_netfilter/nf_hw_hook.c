@@ -255,7 +255,7 @@ unsigned int download_app_pro(struct sk_buff *skb, unsigned int uid,
 	int opt;
 	unsigned int ret_val;
 
-	if (download_app_pro_pre_check(skb, &tempurl, &opt, &ret_val))
+	if (download_app_pro_pre_check(skb, (const char **)&tempurl, &opt, &ret_val))
 		return ret_val;
 	if (tempurl) {
 		node = get_download_monitor(skb, uid, tempurl);

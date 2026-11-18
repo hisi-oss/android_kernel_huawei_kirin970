@@ -5308,7 +5308,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 	 * include iin_thermal/ichg_thermal/iin_runningtest/ichg_runningtest node
 	 */
 	case CHARGE_SYSFS_ADC_CONV_RATE:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
 			return -EINVAL;
 		di->sysfs_data.adc_conv_rate = val;
 		if (di->ops->set_adc_conv_rate)
@@ -5318,7 +5318,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 		break;
 	case CHARGE_SYSFS_IIN_THERMAL:
 #ifndef CONFIG_HLTHERM_RUNTEST
-		if ((strict_strtol(buf, 10, &val) < 0) ||
+		if ((kstrtol(buf, 10, &val) < 0) ||
 			(val < 0) || (val > di->core_data->iin_max))
 			return -EINVAL;
 
@@ -5328,7 +5328,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 		break;
 	case CHARGE_SYSFS_ICHG_THERMAL:
 #ifndef CONFIG_HLTHERM_RUNTEST
-		if ((strict_strtol(buf, 10, &val) < 0) ||
+		if ((kstrtol(buf, 10, &val) < 0) ||
 			(val < 0) || (val > di->core_data->ichg_max))
 			return -EINVAL;
 
@@ -5336,7 +5336,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 #endif
 		break;
 	case CHARGE_SYSFS_IIN_RUNNINGTEST:
-		if ((strict_strtol(buf, 10, &val) < 0) ||
+		if ((kstrtol(buf, 10, &val) < 0) ||
 			(val < 0) || (val > di->core_data->iin_max))
 			return -EINVAL;
 		if ((val == 0) || (val == 1))
@@ -5354,7 +5354,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 			di->sysfs_data.iin_rt);
 		break;
 	case CHARGE_SYSFS_ICHG_RUNNINGTEST:
-		if ((strict_strtol(buf, 10, &val) < 0) ||
+		if ((kstrtol(buf, 10, &val) < 0) ||
 			(val < 0) || (val > di->core_data->ichg_max))
 			return -EINVAL;
 		if ((val == 0) || (val == 1))
@@ -5370,14 +5370,14 @@ static ssize_t charge_sysfs_store(struct device *dev,
 			di->sysfs_data.ichg_rt);
 		break;
 	case CHARGE_SYSFS_LIMIT_CHARGING:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
 			return -EINVAL;
 		di->sysfs_data.charge_limit = val;
 		hwlog_info("PROJECTMUNE set limit charge enable = %d\n",
 			di->sysfs_data.charge_limit);
 		break;
 	case CHARGE_SYSFS_REGULATION_VOLTAGE:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 3200) || (val > 4400))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 3200) || (val > 4400))
 			return -EINVAL;
 		di->sysfs_data.vterm_rt = val;
 		di->ops->set_terminal_voltage(di->sysfs_data.vterm_rt);
@@ -5385,7 +5385,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 			di->sysfs_data.vterm_rt);
 		break;
 	case CHARGE_SYSFS_BATFET_DISABLE:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
 			return -EINVAL;
 		di->sysfs_data.batfet_disable = val;
 		if (val == 1) {
@@ -5398,7 +5398,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 			di->sysfs_data.batfet_disable);
 		break;
 	case CHARGE_SYSFS_WATCHDOG_DISABLE:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
 			return -EINVAL;
 		di->sysfs_data.wdt_disable = val;
 		if (val == 1)
@@ -5407,7 +5407,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 			di->sysfs_data.wdt_disable);
 		break;
 	case CHARGE_SYSFS_HIZ:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
 			return -EINVAL;
 		hwlog_info("RUNNINGTEST set hiz enable = %ld\n", val);
 		if (!val && di->is_dc_enable_hiz)
@@ -5416,17 +5416,17 @@ static ssize_t charge_sysfs_store(struct device *dev,
 			charge_set_hiz_enable(val ? HIZ_MODE_ENABLE : HIZ_MODE_DISABLE);
 		break;
 	case CHARGE_SYSFS_CHARGE_DONE_STATUS:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 10))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 10))
 			return -EINVAL;
 		di->sysfs_data.charge_done_status = val;
 		break;
 	case CHARGE_SYSFS_CHARGE_DONE_SLEEP_STATUS:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 10))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 10))
 			return -EINVAL;
 		di->sysfs_data.charge_done_sleep_status = val;
 		break;
 	case CHARGE_SYSFS_INPUTCURRENT:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 100) || (val > 2000))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 100) || (val > 2000))
 			return -EINVAL;
 		di->sysfs_data.inputcurrent = val;
 		di->input_current = di->sysfs_data.inputcurrent;
@@ -5434,13 +5434,13 @@ static ssize_t charge_sysfs_store(struct device *dev,
 		hwlog_info("set input currrent is: %ld\n", val);
 		break;
 	case CHARGE_SYSFS_SUPPORT_ICO:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 1))
 			return -EINVAL;
 		di->sysfs_data.support_ico = val;
 		hwlog_info("SUPPORT_ICO = %d\n", di->sysfs_data.support_ico);
 		break;
 	case CHARGE_SYSFS_VR_CHARGER_TYPE:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 4))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 4))
 			return -EINVAL;
 		di->sysfs_data.vr_charger_type = val;
 		hwlog_info("Set vr_charger_type = %d\n",
@@ -5448,7 +5448,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 		charge_process_vr_charge_event(di);
 		break;
 	case CHARGE_SYSFS_DBC_CHARGE_CONTROL:
-		if ((strict_strtol(buf, 10, &val) < 0) || (val < 0) || (val > 2))
+		if ((kstrtol(buf, 10, &val) < 0) || (val < 0) || (val > 2))
 			return -EINVAL;
 		if (di->ops->set_force_term_enable) {
 			ret = di->ops->set_force_term_enable((int)val);
@@ -5459,7 +5459,7 @@ static ssize_t charge_sysfs_store(struct device *dev,
 		}
 		break;
 	case CHARGE_SYSFS_ADAPTOR_VOLTAGE:
-		if ((strict_strtol(buf, CHARGE_SYSFS_BUF_SIZE, &val) < 0) || (val < 0))
+		if ((kstrtol(buf, CHARGE_SYSFS_BUF_SIZE, &val) < 0) || (val < 0))
 			return -EINVAL;
 		set_adapter_voltage(val);
 		break;

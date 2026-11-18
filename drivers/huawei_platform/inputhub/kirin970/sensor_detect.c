@@ -1623,7 +1623,7 @@ static void read_gps_4774_i2c_data_from_dts(struct device_node *dn)
 		sensorlist[++sensorlist[0]] = (uint16_t) temp;
 }
 
-static void read_vibrator_from_dts(struct devce_node* dn)
+static void read_vibrator_from_dts(struct device_node *dn)
 {
 	int temp = 0, rc = 0;
 	read_chip_info(dn, VIBRATOR);

@@ -16,6 +16,8 @@
 
 #include "sysfs.h"
 
+#define attr_name(_attr) (_attr).attr.name
+
 int mmc_add_attrs(struct mmc_card *card, struct device_attribute *attrs)
 {
 	int error = 0;

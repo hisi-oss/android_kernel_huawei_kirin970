@@ -23,7 +23,7 @@
 #include <linux/timer.h>
 
 #include <asm/io.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <huawei_platform/log/hw_log.h>
 #include <iomcu_ddr_map.h>
 

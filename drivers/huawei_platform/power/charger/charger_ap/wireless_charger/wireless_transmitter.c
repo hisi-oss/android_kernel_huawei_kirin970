@@ -2069,28 +2069,28 @@ static ssize_t wireless_tx_sysfs_store(struct device *dev,
 		wltx_open_val_check(val);
 		break;
 	case WL_TX_SYSFS_DPING_FREQ:
-		if (strict_strtol(buf, POWER_BASE_DEC, &val) < 0) {
+		if (kstrtol(buf, POWER_BASE_DEC, &val) < 0) {
 			hwlog_info("%s: val is not valid\n", __func__);
 			return -EINVAL;
 		}
 		(void)wltx_ic_set_ping_freq(WLTRX_IC_MAIN, (u16)val);
 		break;
 	case WL_TX_SYSFS_DPING_INTERVAL:
-		if (strict_strtol(buf, POWER_BASE_DEC, &val) < 0) {
+		if (kstrtol(buf, POWER_BASE_DEC, &val) < 0) {
 			hwlog_info("%s: val is not valid\n", __func__);
 			return -EINVAL;
 		}
 		(void)wltx_ic_set_ping_interval(WLTRX_IC_MAIN, (u16)val);
 		break;
 	case WL_TX_SYSFS_MAX_FOP:
-		if (strict_strtol(buf, POWER_BASE_DEC, &val) < 0) {
+		if (kstrtol(buf, POWER_BASE_DEC, &val) < 0) {
 			hwlog_info("%s: val is not valid\n", __func__);
 			return -EINVAL;
 		}
 		(void)wltx_ic_set_max_fop(WLTRX_IC_MAIN, (u16)val);
 		break;
 	case WL_TX_SYSFS_MIN_FOP:
-		if (strict_strtol(buf, POWER_BASE_DEC, &val) < 0) {
+		if (kstrtol(buf, POWER_BASE_DEC, &val) < 0) {
 			hwlog_info("%s: val is not valid\n", __func__);
 			return -EINVAL;
 		}

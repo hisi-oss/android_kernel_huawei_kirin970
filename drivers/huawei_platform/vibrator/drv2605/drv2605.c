@@ -26,7 +26,7 @@
 #include <linux/semaphore.h>
 #include <linux/device.h>
 #include <linux/syscalls.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/gpio.h>
 #include <linux/sched.h>
 #include <linux/spinlock_types.h>

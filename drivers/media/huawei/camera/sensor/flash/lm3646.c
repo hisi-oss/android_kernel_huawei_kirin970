@@ -859,7 +859,7 @@ static int hw_lm3646_param_check(char *buf, unsigned long *param,
 			else
 				base = 10;
 
-			if (strict_strtoul(token, base, &param[cnt]) != 0)
+			if (kstrtoul(token, base, &param[cnt]) != 0)
 				return -EINVAL;
 
 			token = strsep(&buf, " ");

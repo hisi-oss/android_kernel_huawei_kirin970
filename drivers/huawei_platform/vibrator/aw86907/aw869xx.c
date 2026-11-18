@@ -29,7 +29,7 @@
 #include <linux/interrupt.h>
 #include <linux/debugfs.h>
 #include <linux/miscdevice.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/syscalls.h>
 #include <linux/power_supply.h>
 #include <linux/pm_qos.h>
@@ -1959,7 +1959,7 @@ static ssize_t aw869xx_file_write(struct file *filp, const char *buff,
 		pr_err("[haptics_write] copy_from_user failed\n");
 		return len;
 	}
-	if (strict_strtoull(write_buf, 10, &type)) {
+	if (kstrtoull(write_buf, 10, &type)) {
 		pr_err("[haptics_write] read value error\n");
 		return len;
 	}

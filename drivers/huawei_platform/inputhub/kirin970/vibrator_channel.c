@@ -285,7 +285,7 @@ static ssize_t vibrator_dbc_test_store(struct device *dev,
 	struct read_info read_pkg;
 	char test_cmd[VIB_TEST_CMD_LEN] = {0};
 	hwlog_info("%s\n", __func__);
-	if (strict_strtoull(buf, CONVERT_TO_16, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_16, &value)) {
 		hwlog_err("vibrator dbc test read value error\n");
 		return -EINVAL;
 	}
@@ -370,7 +370,7 @@ static ssize_t vibrator_get_reg_store(struct device *dev,
 		return count;
 	}
 
-	if (strict_strtoull(buf, CONVERT_TO_16, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_16, &value)) {
 		hwlog_info("%s read value error\n", __func__);
 		goto out;
 	}
@@ -399,7 +399,7 @@ static ssize_t vibrator_set_reg_address_store(struct device *dev,
 		hwlog_err("%s bad parameter error\n", __func__);
 		return count;
 	}
-	if (strict_strtoull(buf, CONVERT_TO_16, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_16, &value)) {
 		hwlog_info("vibrator_set_reg_address_store read value error\n");
 		goto out;
 	}
@@ -420,7 +420,7 @@ static ssize_t vibrator_set_reg_value_store(struct device *dev,
 		hwlog_err("%s bad parameter error\n", __func__);
 		return count;
 	}
-	if (strict_strtoull(buf, CONVERT_TO_16, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_16, &value)) {
 		hwlog_err("vibrator_set_reg_value_store read value error\n");
 		return count;
 	}
@@ -489,7 +489,7 @@ static ssize_t vibrator_set_rtp_value_store(struct device *dev,
 		goto out;
 	}
 
-	if (strict_strtoull(buf, CONVERT_TO_16, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_16, &value)) {
 		hwlog_info("vibrator_set_rtp_value_store read value error\n");
 		goto out;
 	}
@@ -525,7 +525,7 @@ static ssize_t vibrator_reg_value_store(struct device *dev,
 		goto out;
 	}
 
-	if (strict_strtoull(buf, CONVERT_TO_16, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_16, &value)) {
 		hwlog_info("vibrator_reg_value_store read value error\n");
 		goto out;
 	}
@@ -554,7 +554,7 @@ static ssize_t set_amplitude_store(struct device *dev,
 		goto out;
 	}
 
-	if (strict_strtoull(buf, CONVERT_TO_10, &value)) {
+	if (kstrtoull(buf, CONVERT_TO_10, &value)) {
 		hwlog_err("drv2605 set_amplitude_store read value error\n");
 		goto out;
 	}
@@ -709,7 +709,7 @@ static ssize_t haptics_write(struct file* filp, const char* buff, size_t len, lo
 		goto out;
 	}
 
-	if (strict_strtoull(write_buf, CONVERT_TO_10, &type)) {
+	if (kstrtoull(write_buf, CONVERT_TO_10, &type)) {
 		hwlog_err("[haptics_write] read value error\n");
 		goto out;
 	}

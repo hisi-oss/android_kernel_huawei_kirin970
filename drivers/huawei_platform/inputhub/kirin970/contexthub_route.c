@@ -1711,7 +1711,7 @@ static int process_sensors_report(const struct pkt_header* head)
 			sensor_event->xyz[0].x,sensor_event->xyz[0].y,sensor_event->xyz[0].z);
 		break;
 	case TAG_DROP:
-		process_drop_report(head);
+		process_drop_report((const pkt_drop_data_req_t *)head);
 		break;
 	default:
 		break;

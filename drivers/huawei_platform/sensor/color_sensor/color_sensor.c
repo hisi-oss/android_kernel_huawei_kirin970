@@ -417,7 +417,7 @@ static ssize_t flicker_enable_store(struct device *dev,
 		hwlog_err("[%s] input NULL\n", __func__);
 		return -1;
 	}
-	if (strict_strtol(buf, ONE_SHOW_LEN, &state)) {
+	if (kstrtol(buf, ONE_SHOW_LEN, &state)) {
 		hwlog_err("[%s] Failed to strtobool enable state.\n", __func__);
 		return -EINVAL;
 	}
@@ -517,7 +517,7 @@ static ssize_t color_gain_store(struct device *dev,
 		hwlog_err("[%s] color_sensor_setGain NULL\n", __func__);
 		return -1;
 	}
-	if (strict_strtol(buf, ONE_SHOW_LEN, &value))
+	if (kstrtol(buf, ONE_SHOW_LEN, &value))
 		return -EINVAL;
 	gain_value = (int)value;
 	chip->color_sensor_set_gain(chip->device_ctx, gain_value);

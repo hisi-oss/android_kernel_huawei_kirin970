@@ -1223,7 +1223,7 @@ static void hisp160_rpmsg_remove(struct rpmsg_device *rpdev)
 }
 
 static int hisp160_rpmsg_driver_cb(struct rpmsg_device *rpdev,
-	const void *data, int len, void *priv, u32 src)
+	void *data, int len, void *priv, u32 src)
 {
 	cam_info("%s enter ... ", __FUNCTION__);
 	cam_warn("%s() %d uhm, unexpected message", __FUNCTION__,

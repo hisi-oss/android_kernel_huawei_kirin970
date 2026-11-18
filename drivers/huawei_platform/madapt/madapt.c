@@ -48,7 +48,7 @@
  */
 
 /*lint --e{533,830}*/
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/cdev.h>
 #include <linux/device.h>
 #include <linux/err.h>

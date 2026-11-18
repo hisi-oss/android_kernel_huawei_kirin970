@@ -9,7 +9,7 @@
 #define pr_fmt(fmt) "[NVE]" fmt
 
 #include "hisi_nve.h"
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/fs.h>

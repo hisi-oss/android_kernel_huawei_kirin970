@@ -1284,7 +1284,7 @@ static int idtp9221_set_rx_fod_coef(const char *fod_coef, void *dev_data)
 	cur = (char *)fod_coef;
 	token = strsep(&cur, " ,");
 	while (token) {
-		if ((strict_strtol(token, POWER_BASE_DEC, &val) < 0)) {
+		if ((kstrtol(token, POWER_BASE_DEC, &val) < 0)) {
 			hwlog_err("%s input para type err\n", __func__);
 			return -1;
 		}

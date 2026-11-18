@@ -326,7 +326,7 @@ static struct page *__secsg_alloc_large(struct ion_secsg_heap *secsg_heap,
 		return NULL;
 
 	if (!secsg_heap->pool_flag)
-		memset(page_to_virt((uintptr_t)page), 0, size);
+		memset(page_to_virt(page), 0, size);
 #ifdef CONFIG_HISI_KERNELDUMP
 	count = (u32)size / PAGE_SIZE;
 	tmp_page = page;

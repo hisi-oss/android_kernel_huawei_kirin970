@@ -453,7 +453,7 @@ static ssize_t venc_drv_store(struct device *dev, struct device_attribute *attr,
 	unsigned long val = 0;
 	uint64_t mask = 1LL << CMDLIST_DISABLE;
 	venc_entry_t *venc = platform_get_drvdata(venc_get_device());
-	if (strict_strtol(buf, 0, &val) < 0)
+	if (kstrtol(buf, 0, &val) < 0)
 		return count;
 
 	if ((((uint32_t)val & mask) != (venc->debug_flag & mask)) &&
@@ -493,7 +493,7 @@ static ssize_t venc_freq_store(struct device *dev, struct device_attribute *attr
 		return -EINVAL;
 	}
 
-	ret = strict_strtol(buf, 10, &vencfreq);
+	ret = kstrtol(buf, 10, &vencfreq);
 	if (ret != 0) {
 		HI_ERR_VENC("invalid vencFreqStr, vencfreq is :%ld, ret = %d", vencfreq, ret);
 		return -EINVAL;

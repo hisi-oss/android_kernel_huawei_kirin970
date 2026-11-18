@@ -142,7 +142,7 @@ static ssize_t store_enable(struct device *dev, struct device_attribute *attr, c
 	struct sensor_cookie *data = (struct sensor_cookie *)dev_get_drvdata(dev);
 	CHECK_SENSOR_COOKIE(data);
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if (ap_sensor_enable(data->tag, (1 == val)))
@@ -184,7 +184,7 @@ static int rpc_status_change(void)
 static ssize_t store_rpc_motion_req(struct device *dev, struct device_attribute *attr, const char *buf, size_t size)
 {
 	unsigned long value = 0;
-	if (strict_strtoul(buf, 10, &value)) {
+	if (kstrtoul(buf, 10, &value)) {
 		hwlog_err("%s: rpc motion request val(%lu) invalid", __FUNCTION__, value);
 	}
 
@@ -202,7 +202,7 @@ static ssize_t store_rpc_sar_service_req(struct device *dev, struct device_attri
 {
 	unsigned long sar_service = 0;
 
-	if (strict_strtoul(buf, 10, &sar_service))
+	if (kstrtoul(buf, 10, &sar_service))
 		hwlog_err("rpc_sar_service_req strout error.\n");
 
 	if (sar_service > 65535) {
@@ -240,7 +240,7 @@ static ssize_t store_set_delay(struct device *dev, struct device_attribute *attr
 	memset(&pkg_ap, 0, sizeof(pkg_ap));
 	memset(&pkg_mcu, 0, sizeof(pkg_mcu));
 	memset(&cpkt, 0, sizeof(cpkt));
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if (ap_sensor_setdelay(data->tag, val))
@@ -374,7 +374,7 @@ static ssize_t store_selftest(struct device *dev, struct device_attribute *attr,
 	CHECK_SENSOR_COOKIE(data);
 	memcpy(sensor_status.selftest_result[data->tag], "1", 2);
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if (1 == val) {
@@ -725,7 +725,7 @@ static ssize_t store_fingersense_enable(struct device *dev, struct device_attrib
 	unsigned long val = 0;
 	int ret = -1;
 
-	if (strict_strtoul(buf, 10, &val)) {
+	if (kstrtoul(buf, 10, &val)) {
 		hwlog_err("%s: finger sense enable val(%lu) invalid", __FUNCTION__, val);
 		return -EINVAL;
 	}
@@ -936,7 +936,7 @@ static ssize_t store_ungyro_time_offset(struct device *dev, struct device_attrib
 {
 	long val = 0;
 
-	if (strict_strtol(buf, 10, &val)) {//change to 10 type
+	if (kstrtol(buf, 10, &val)) {//change to 10 type
 		hwlog_err("%s: read uni val(%lu) invalid", __FUNCTION__, val);
 		return -EINVAL;
 	}
@@ -964,7 +964,7 @@ static ssize_t store_unacc_time_offset(struct device *dev, struct device_attribu
 {
 	long val = 0;
 
-	if (strict_strtol(buf, 10, &val)) {//change to 10 type
+	if (kstrtol(buf, 10, &val)) {//change to 10 type
 		hwlog_err("%s: read unacc_timestamp_offset val(%lu) invalid", __FUNCTION__, val);
 		return -EINVAL;
 	}
@@ -1052,7 +1052,7 @@ static ssize_t attr_airpress_calibrate_write(struct device *dev, struct device_a
 	unsigned long val = 0;
 	struct read_info read_pkg;
 
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 
 	if ((1 != val) && (0 != val)) {
@@ -1090,7 +1090,7 @@ static ssize_t attr_cap_prox_data_mode_store(struct device *dev, struct device_a
 		hwlog_err("attr_cap_prox_data_mode_store: buf is NULL.\n");
 		return -EINVAL;
 	}
-	if (strict_strtoul(buf, 10, &val))
+	if (kstrtoul(buf, 10, &val))
 		return -EINVAL;
 	if (val < MIN_CAP_PROX_MODE || val > MAZ_CAP_PROX_MODE) {
 		hwlog_err("cap_prox_data_mode error, val=%d\n", val);
@@ -1167,7 +1167,7 @@ static ssize_t store_sleeve_test_prepare(struct device *dev, struct device_attri
 	unsigned long val = 0;
 	int ret = -1;
 
-	if (strict_strtoul(buf, 10, &val)){
+	if (kstrtoul(buf, 10, &val)){
 		hwlog_err("%s: sleeve_test enable val invalid", __FUNCTION__);
 		return -EINVAL;
 	}

@@ -350,10 +350,8 @@ static int vi5300_perform_cal(struct vi5300_data* data, hwlaser_ioctl_perform_ca
 static int vi5300_set_params(struct vi5300_data *data, hwlaser_parameter_t *pParameter)
 {
 	int rc = 0;
-	if (!pParameter) {
-		rc = -EFAULT;
-		return;
-	}
+	if (!pParameter)
+		return -EFAULT;
 
 	mutex_lock(&data->work_mutex);
 
