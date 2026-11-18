@@ -3701,7 +3701,7 @@ exit:
 
 static ssize_t hw_synaptics_mmi_test_show(struct kobject *dev,
 					  struct kobj_attribute *attr,
-					  const char *buf)
+					  char *buf)
 {
 	struct synaptics_rmi4_data *rmi4_data = f54->rmi4_data;
 	struct device *cdev = &rmi4_data->input_dev->dev;
@@ -3714,7 +3714,7 @@ static ssize_t hw_synaptics_mmi_test_show(struct kobject *dev,
 
 static ssize_t hw_synaptics_debug_test_show(struct kobject *dev,
 					    struct kobj_attribute *attr,
-					    const char *buf)
+					    char *buf)
 {
 	struct synaptics_rmi4_data *rmi4_data = f54->rmi4_data;
 	struct device *cdev = &rmi4_data->input_dev->dev;
@@ -3727,7 +3727,7 @@ static ssize_t hw_synaptics_debug_test_show(struct kobject *dev,
 
 static ssize_t hw_synaptics_trigger_log_show(struct kobject *dev,
 					     struct kobj_attribute *attr,
-					     const char *buf)
+					     char *buf)
 {
 	TS_LOG_ERR("g_synaptics_trigger_log_flag show is %d\n",
 		   g_synaptics_trigger_log_flag);
@@ -3735,8 +3735,8 @@ static ssize_t hw_synaptics_trigger_log_show(struct kobject *dev,
 	return sprintf(buf, "%d\n", g_synaptics_trigger_log_flag);
 }
 
-static ssize_t hw_synaptics_trigger_log_store(struct device *dev,
-					      struct device_attribute *attr,
+static ssize_t hw_synaptics_trigger_log_store(struct kobject *dev,
+					      struct kobj_attribute *attr,
 					      const char *buf, size_t count)
 {
 	int retval;

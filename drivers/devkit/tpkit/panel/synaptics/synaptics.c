@@ -163,7 +163,7 @@ static int synaptics_rmi4_status_resume(struct synaptics_rmi4_data *rmi4_data);
 static int synaptics_rmi4_status_save(struct synaptics_rmi4_data *rmi4_data);
 static void synaptics_rmi4_empty_fn_list(struct synaptics_rmi4_data *rmi4_data);
 static void synaptics_rmi4_f1a_kfree(struct synaptics_rmi4_fn *fhandler);
-static int synaptics_get_debug_data(struct ts_rawdata_info *info,
+static int synaptics_get_debug_data(struct ts_diff_data_info *info,
 				    struct ts_cmd_node *out_cmd);
 static int synaptics_get_rawdata(struct ts_rawdata_info *info,
 				 struct ts_cmd_node *out_cmd);
@@ -1250,7 +1250,7 @@ static int synaptics_get_calibration_info(struct ts_calibration_info_param *info
 	return NO_ERR;
 }
 
-static int synaptics_get_debug_data(struct ts_rawdata_info *info,
+static int synaptics_get_debug_data(struct ts_diff_data_info *info,
 				    struct ts_cmd_node *out_cmd)
 {
 	int retval = 0;
@@ -2386,7 +2386,7 @@ static void synap_parse_touch_switch_reg(struct ts_kit_device_data *chip_data, s
 		rmi4_data->synaptics_chip_data->ts_platform_data->feature_info.roi_info.roi_data_addr = (u16) read_val;
 	}
 
-	retval = of_property_read_string(device, "producer", &producer);
+	retval = of_property_read_string(device, "producer", (const char **)&producer);
 	if (NULL != producer) {
 		TS_LOG_INFO("producer = %s\n", producer);
 		rmi4_data->module_name = producer;
@@ -2469,7 +2469,7 @@ static void synap_parse_touch_switch_reg(struct ts_kit_device_data *chip_data, s
 	/* syna_wx_wy */
 	retval =
 	    of_property_read_string(device, "adv_width",
-				&adv_width);
+				(const char **)&adv_width);
 	if (retval || !adv_width) {
 		TS_LOG_INFO
 		    ("get device adv_width not exit,use default value\n");
@@ -2704,7 +2704,7 @@ static int synaptics_parse_dts(struct device_node *device,
 	}
 	retval =
 	    of_property_read_string(device, SYNAPTICS_TEST_TYPE,
-				 &chip_data->tp_test_type);
+				 (const char **)&chip_data->tp_test_type);
 	if (retval) {
 		TS_LOG_INFO
 		    ("get device SYNAPTICS_TEST_TYPE not exit,use default value\n");
@@ -3217,6 +3217,7 @@ static int i2c_communicate_check(void)
 
 static int synaptics_chip_detect(struct ts_kit_platform_data *data)
 {
+	u32 slave_addr = 0;
 	int retval = NO_ERR;
 
 	TS_LOG_INFO("synaptics chip detect called\n");
@@ -3265,8 +3266,10 @@ static int synaptics_chip_detect(struct ts_kit_platform_data *data)
 	/*power up the chip */
 	synaptics_power_on();
        retval = of_property_read_u32(rmi4_data->synaptics_chip_data->cnode , SYNAPTCS_SLAVE_ADDR,
-                                  &rmi4_data->synaptics_chip_data->ts_platform_data->client->addr);
-       if (retval)
+                                  &slave_addr);
+       if (!retval)
+           rmi4_data->synaptics_chip_data->ts_platform_data->client->addr = slave_addr;
+       else
        {
            rmi4_data->synaptics_chip_data->ts_platform_data->client->addr = SYNAPTIC_DEFAULT_I2C_ADDR;
            TS_LOG_INFO("not set %s in dts, use default.\n", SYNAPTCS_SLAVE_ADDR);
@@ -7397,7 +7400,7 @@ static void synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 	}
 
 	data = (struct synaptics_rmi4_f12_finger_data *)fhandler->data;
-	eratio_data = (struct synaptics_rmi4_f12_finger_data *)fhandler->eratio_data;
+	eratio_data = (struct synaptics_rmi4_f12_eratio_data *)fhandler->eratio_data;
 	TS_LOG_DEBUG("Number of fingers = %d\n", fingers_to_process);
 
 	for (finger = 0; finger < fingers_to_process; finger++) {

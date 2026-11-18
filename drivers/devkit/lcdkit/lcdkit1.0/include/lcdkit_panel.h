@@ -783,7 +783,7 @@ struct lcdkit_panel_infos
 	u8 checksum_pic_num;
 	u8 checksum_second_part_support;
 	u8 checksum_support;
-	u8 checksum_read_again;
+	struct lcdkit_arrays_data checksum_read_again;
 
 	/* dynamic sram check */
 	struct lcdkit_dsi_panel_cmds dynamic_sram_check_enter_cmds;

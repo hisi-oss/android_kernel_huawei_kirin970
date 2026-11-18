@@ -1129,7 +1129,7 @@ int production_test_ms_cx(char *path_limits, int stop_on_fail, TestToDo *todo,st
 	 		goto ERROR_LIMITS;
 		}
 
-		ret = checkLimitsMap(msCompData.node_data, msCompData.header.force_node, msCompData.header.sense_node, thresholds_min, thresholds_max); //check the limits
+		ret = checkLimitsMap((short *)msCompData.node_data, msCompData.header.force_node, msCompData.header.sense_node, thresholds_min, thresholds_max); //check the limits
 		if (ret != OK) {
 			TS_LOG_ERR("%s : checkLimitsMap MS CX2 MIN MAX failed... ERROR COUNT = %d\n", __func__, ret);
 			TS_LOG_INFO("%s MS CX2 MIN MAX TEST:...FAIL\n", __func__);
@@ -1256,7 +1256,7 @@ int production_test_ms_key_cx(char *path_limits, int stop_on_fail, TestToDo *tod
 			goto ERROR_LIMITS;
 		}
 
-		ret = checkLimitsMap(msCompData.node_data, 1, num_keys, thresholds_min, thresholds_max); //check the limits
+		ret = checkLimitsMap((short *)msCompData.node_data, 1, num_keys, thresholds_min, thresholds_max); //check the limits
 		if (ret != OK) {
 			TS_LOG_ERR("%s : checkLimitsMap MS KEY CX2 failed... ERROR COUNT = %d\n", __func__, ret);
 			TS_LOG_INFO("%s MS KEY CX2 TEST:.................FAIL\n", __func__);
@@ -1276,7 +1276,7 @@ int production_test_ms_key_cx(char *path_limits, int stop_on_fail, TestToDo *tod
 	TS_LOG_INFO("%s MS KEY TOTAL CX TEST:\n", __func__);
 
 	if (todo->MutualKeyCxTotal == 1) {
-		ret = computeTotal(msCompData.node_data, msCompData.cx1, 1, num_keys, CX1_WEIGHT, CX2_WEIGHT, &total_cx);
+		ret = computeTotal((short *)msCompData.node_data, msCompData.cx1, 1, num_keys, CX1_WEIGHT, CX2_WEIGHT, &total_cx);
 		if (ret < 0) {
 			TS_LOG_ERR("%s : computeTotalCx failed... ERROR %02X\n", __func__, ERROR_PROD_TEST_DATA);
 			ret |= ERROR_PROD_TEST_DATA;
@@ -1611,7 +1611,7 @@ int production_test_data(char *path_limits, int stop_on_fail, TestToDo *todo,str
 
 	TS_LOG_INFO("%s: test starting...\n", __func__);
 	struct fts_ts_info *fts_info = fts_get_info();
-	fd = request_firmware(&(fts_info->fw),path_limits, fts_info->i2c_cmd_dev);
+	fd = request_firmware((const struct firmware **)(&(fts_info->fw)),path_limits, fts_info->i2c_cmd_dev);
 	TS_LOG_INFO("%s Start to reading %s...:%d\n", __func__, path_limits,fd);
 	if(fd != 0) {
 		TS_LOG_ERR("%s file not found: ERROR %02X\n", __func__, ERROR_FILE_NOT_FOUND);

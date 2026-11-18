@@ -284,7 +284,7 @@ retry_write:
 				if (buf)
 					kfree(buf);
 #if defined (CONFIG_HUAWEI_DSM)
-				ts_i2c_error_dmd_report(&addr);
+				ts_i2c_error_dmd_report((u8 *)&addr);
 #endif
 				return -EIO;
 			}
@@ -376,7 +376,7 @@ retry_read:
 				    ("%s: i2c transfer(r) failed (%d) reg %d len %d transferred %d\n",
 				     __func__, ret, reg, len, transferred);
 #if defined (CONFIG_HUAWEI_DSM)
-				ts_i2c_error_dmd_report(&addr);
+				ts_i2c_error_dmd_report((u8 *)&addr);
 #endif
 				return -EIO;
 			}

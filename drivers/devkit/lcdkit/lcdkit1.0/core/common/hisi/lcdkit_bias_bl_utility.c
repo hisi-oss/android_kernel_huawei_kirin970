@@ -123,7 +123,7 @@ void lcdkit_set_lcd_node(const struct device_node* pnode)
 {
 	if (pnode) {
 		printk("lcdkit_set_lcd_node ok!\n");
-		lcdkit_lcd_np = pnode;
+		lcdkit_lcd_np = (struct device_node *)pnode;
 	} else {
 		printk("lcdkit pnode is NULL Point!\n");
 	}

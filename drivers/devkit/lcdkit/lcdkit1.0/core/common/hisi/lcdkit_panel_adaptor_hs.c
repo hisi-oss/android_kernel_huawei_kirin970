@@ -632,10 +632,10 @@ int lcdkit_mipi_dsi_read_compare(struct mipi_dsi_read_compare_data* data,
 	reg_name = data->reg_name;
 	log_on = data->log_on;
 
-	cmds = data->cmds;
+	cmds = (struct lcdkit_dsi_cmd_desc *)data->cmds;
 	cnt = data->cnt;
 
-	lcdkit_dsi_rx(pdata, read_value, 1, cmds);
+	lcdkit_dsi_rx(pdata, read_value, 1, (struct lcdkit_dsi_panel_cmds *)cmds);
 
 	for (i = 0; i < cnt; i++)
 	{
@@ -745,15 +745,16 @@ void lcdkit_updt_porch(struct platform_device* pdev, int scence)
 void lcdkit_lp2hs_mipi_test(void* pdata)
 {
 	u32 lp2hs_mipi_check_read_value[1] = {0};
+	static char *lp2hs_mipi_check_reg_name[] = { "power mode" };
 
 	struct lcdkit_dsi_read_compare_data g_lp2hs_mipi_check_data =
 	{
 		.read_value = lp2hs_mipi_check_read_value,
 		.expected_value = lcdkit_info.panel_infos.lp2hs_mipi_check_expected_value,
 		.read_mask = lcdkit_info.panel_infos.lp2hs_mipi_check_read_mask,
-		.reg_name = "power mode",
+		.reg_name = lp2hs_mipi_check_reg_name,
 		.log_on = 1,
-		.cmds = &lcdkit_info.panel_infos.lp2hs_mipi_check_read_cmds,
+		.cmds = (struct lcdkit_dsi_cmd_desc *)&lcdkit_info.panel_infos.lp2hs_mipi_check_read_cmds,
 		.cnt = lcdkit_info.panel_infos.lp2hs_mipi_check_read_cmds.cmd_cnt,
 	};
 
@@ -761,7 +762,7 @@ void lcdkit_lp2hs_mipi_test(void* pdata)
 	{
 		lcdkit_dsi_tx(pdata, &lcdkit_info.panel_infos.lp2hs_mipi_check_write_cmds);
 
-		if (!lcdkit_mipi_dsi_read_compare(&g_lp2hs_mipi_check_data, pdata))
+		if (!lcdkit_mipi_dsi_read_compare((struct mipi_dsi_read_compare_data *)&g_lp2hs_mipi_check_data, pdata))
 		{
 			LCDKIT_INFO("lp2hs test OK\n");
 			lcdkit_info.panel_infos.g_lp2hs_mipi_check_result = true;

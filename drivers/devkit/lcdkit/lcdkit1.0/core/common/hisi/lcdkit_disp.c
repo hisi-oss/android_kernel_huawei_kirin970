@@ -2823,7 +2823,7 @@ static int lcdkit_set_fastboot(struct platform_device* pdev)
 	// get blmaxnit
 	if(lcdkit_info.panel_infos.get_blmaxnit_type == GET_BLMAXNIT_FROM_DDIC){
 		lcdkit_dsi_tx(hisifd, &lcdkit_info.panel_infos.bl_befreadconfig_cmds);
-		lcdkit_dsi_rx(hisifd, &lcdkit_brightness_ddic_info, 1,
+		lcdkit_dsi_rx(hisifd, (uint32_t *)&lcdkit_brightness_ddic_info, 1,
 			&lcdkit_info.panel_infos.bl_maxnit_cmds);
 		lcdkit_dsi_tx(hisifd, &lcdkit_info.panel_infos.bl_aftreadconfig_cmds);
 	}

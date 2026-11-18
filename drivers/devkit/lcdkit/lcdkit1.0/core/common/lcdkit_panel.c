@@ -1162,7 +1162,7 @@ static ssize_t lcdkit_amoled_acl_ctrl_store(void* pdata, const char* buf)
 	char *token, *cur;
 	int i = 0;
 
-	cur = buf;
+	cur = (char *)buf;
 	while(token = strsep(&cur, ","))
 	{
 		value[i++] = simple_strtol(token, NULL, 0);
@@ -1895,7 +1895,7 @@ static ssize_t lcdkit_oem_info_show(void* pdata, char* buf)
 static ssize_t lcdkit_oem_info_store(void* pdata, const char* buf)
 {
 	if (lcdkit_info.panel_infos.is_hostprocessing == 1 || (lcdkit_info.panel_infos.effect_support_mode & BITS(31))) {
-		return host_panel_oem_info_store(pdata, buf);
+		return host_panel_oem_info_store(pdata, (char *)buf);
 	} else {
 		LCDKIT_INFO("It is normal panel!\n");
 	}

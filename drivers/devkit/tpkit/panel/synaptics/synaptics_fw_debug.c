@@ -186,7 +186,7 @@ static ssize_t rmidev_sysfs_open_store(struct device *dev,
 	unsigned long input =0;
 	struct synaptics_rmi4_data *rmi4_data = rmidev->rmi4_data;
 
-    if (strict_strtoul(buf, 0, &input))
+    if (kstrtoul(buf, 0, &input))
     {
         TS_LOG_ERR("strict_strtoul return invaild\n");
         return -EINVAL;
@@ -208,7 +208,7 @@ static ssize_t rmidev_sysfs_release_store(struct device *dev,
 	unsigned long input =0;
 	struct synaptics_rmi4_data *rmi4_data = rmidev->rmi4_data;
 
-    if (strict_strtoul(buf, 0, &input))
+    if (kstrtoul(buf, 0, &input))
     {
         TS_LOG_ERR("strict_strtoul return invaild \n");
         return -EINVAL;

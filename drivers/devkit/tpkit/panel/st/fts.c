@@ -1756,7 +1756,7 @@ static int st_parse_dts(struct device_node *device, struct ts_kit_device_data *c
 		chip_data->self_cap_test = 0;
 	}
 
-	retval = of_property_read_string(device, "fake_project_id", &ts->fake_project_id);
+	retval = of_property_read_string(device, "fake_project_id", (const char **)&ts->fake_project_id);
 	if (retval) {
 		TS_LOG_INFO("fake_project_id not config\n" );
 		ts->fake_project_id = "";

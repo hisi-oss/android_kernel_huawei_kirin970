@@ -5081,7 +5081,7 @@ static void novatek_chip_touch_switch(void){
 		goto out;
 	}
 	*ptr_end = 0;
-	error = strict_strtoul(ptr_begin, 0, &value);
+	error = kstrtoul(ptr_begin, 0, &value);
 	if (error) {
 		TS_LOG_ERR("strict_strtoul return invaild :%d\n", error);
 		goto out;
@@ -5107,7 +5107,7 @@ static void novatek_chip_touch_switch(void){
 		goto out;
 	}
 	*ptr_end = 0;
-	error = strict_strtoul(ptr_begin, 0, &value);
+	error = kstrtoul(ptr_begin, 0, &value);
 	if (error) {
 		TS_LOG_ERR("strict_strtoul return invaild :%d\n", error);
 		goto out;
@@ -5122,7 +5122,7 @@ static void novatek_chip_touch_switch(void){
 		TS_LOG_ERR("%s get param fail\n", __func__);
 		goto out;
 	}
-	error = strict_strtoul(ptr_begin, 0, &value);
+	error = kstrtoul(ptr_begin, 0, &value);
 	if (error) {
 		TS_LOG_ERR("strict_strtoul return invaild :%d\n", error);
 		goto out;

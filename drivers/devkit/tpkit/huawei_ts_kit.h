@@ -1078,16 +1078,16 @@ struct ts_kit_device_data {
 	bool is_parade_solution;
 	bool is_ic_rawdata_proc_printf;
 	bool is_direct_proc_cmd;
-	bool support_s3320_short_test;
+	u32 support_s3320_short_test;
 	unsigned int support_ext_trex_short_test;
 	bool is_i2c_one_byte;
 	bool is_new_oem_structure;
-	bool disable_reset;
+	u32 disable_reset;
 	bool is_in_cell;
 	bool report_tui_enable;
 	u8 tui_set_flag;
 	u8 provide_panel_id_support;
-	bool need_wd_check_status;
+	u32 need_wd_check_status;
 	int check_status_watchdog_timeout;
 	u16 trx_short_circuit_array[TP_3320_SHORT_ARRAY_NUM];
 	int rawdata_arrange_swap;
@@ -1131,8 +1131,8 @@ struct ts_kit_device_data {
 	int y_max;
 	int x_max_mt;
 	int y_max_mt;
-	bool flip_x;
-	bool flip_y;
+	u32 flip_x;
+	u32 flip_y;
 	int reset_delay;
 	int reg_num;
 	u8 reg_values[TS_MAX_REG_VALUE_NUM];
@@ -1160,7 +1160,7 @@ struct ts_kit_device_data {
 	unsigned char adv_width[ADV_WIDTH_LENGTH];
 	int unite_cap_test_interface;
 	int lcd_full;
-	bool check_bulcked;
+	u32 check_bulcked;
 	int should_check_tp_calibration_info;
 	int fw_update_logic;
 	int *upper;
@@ -1179,7 +1179,7 @@ struct ts_kit_device_data {
 	int rx_num;
 	u8 rawdata_report_type;
 	int raw_test_type;
-	bool self_cap_test;
+	u32 self_cap_test;
 	int report_rate_test;
 	int noise_state_reg;
 	u32 ic_status_reg;
@@ -1203,7 +1203,7 @@ struct ts_kit_device_data {
 	int use_lcdkit_power_notify;
 	int fp_tp_report_touch_minor_event;
 	int support_crc_err_do_reset;
-	u8 rawdata_newformatflag; /* 0 -- old format, 1 -- new format */
+	u32 rawdata_newformatflag; /* 0 -- old format, 1 -- new format */
 	unsigned int roi_delay_flag;
 	u8 download_fw_incharger; /* 0 -- not support, 1 -- support */
 	u32 download_fw_inrecovery; // 0 -- not support, 1 -- support

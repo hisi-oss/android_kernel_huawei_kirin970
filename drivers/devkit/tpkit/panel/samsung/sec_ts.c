@@ -465,7 +465,7 @@ static void sec_ts_chip_touch_switch(void)
 		goto out;
 	}
 	*ptr_end = 0;
-	error = strict_strtoul(ptr_begin, 0, &get_value);
+	error = kstrtoul(ptr_begin, 0, &get_value);
 	if (error) {
 		TS_LOG_ERR("strict_strtoul return invaild :%d\n", error);
 		goto out;
@@ -491,7 +491,7 @@ static void sec_ts_chip_touch_switch(void)
 		goto out;
 	}
 	*ptr_end = 0;
-	error = strict_strtoul(ptr_begin, 0, &get_value);
+	error = kstrtoul(ptr_begin, 0, &get_value);
 	if (error) {
 		TS_LOG_ERR("strict_strtoul return invaild :%d\n", error);
 		goto out;
@@ -506,7 +506,7 @@ static void sec_ts_chip_touch_switch(void)
 		TS_LOG_ERR("%s get param fail\n", __func__);
 		goto out;
 	}
-	error = strict_strtoul(ptr_begin, 0, &get_value);
+	error = kstrtoul(ptr_begin, 0, &get_value);
 	if (error) {
 		TS_LOG_ERR("strict_strtoul return invaild :%d\n", error);
 		goto out;
@@ -1242,14 +1242,14 @@ static void sec_ts_set_firmware_name(struct sec_ts_data *ts)
 {
 	const char *fw_name = ts->plat_data->firmware_name;
 
-	strncpy(fw_name, SEC_TS_STR_FWPATH, sizeof(SEC_TS_STR_FWPATH));
+	strncpy((char *)fw_name, SEC_TS_STR_FWPATH, sizeof(SEC_TS_STR_FWPATH));
 	if (ts->module_name == NULL)
 		ts->module_name = SEC_TS_MODULE_VENDOR;
-	strncat(fw_name, ts->module_name, strlen(ts->module_name));
-	strncat(fw_name, SEC_TS_STR_UNDERSCORE, sizeof(SEC_TS_STR_UNDERSCORE));
-	strncat(fw_name, SEC_TS_VENDOR_NAME, sizeof(SEC_TS_VENDOR_NAME));
-	strncat(fw_name, ts->project_id, sizeof(ts->project_id));
-	strncat(fw_name, SEC_TS_STR_FWTYPE, sizeof(SEC_TS_STR_FWTYPE));
+	strncat((char *)fw_name, ts->module_name, strlen(ts->module_name));
+	strncat((char *)fw_name, SEC_TS_STR_UNDERSCORE, sizeof(SEC_TS_STR_UNDERSCORE));
+	strncat((char *)fw_name, SEC_TS_VENDOR_NAME, sizeof(SEC_TS_VENDOR_NAME));
+	strncat((char *)fw_name, ts->project_id, sizeof(ts->project_id));
+	strncat((char *)fw_name, SEC_TS_STR_FWTYPE, sizeof(SEC_TS_STR_FWTYPE));
 }
 
 static void sec_ts_parse_ic_name(struct device_node *device,

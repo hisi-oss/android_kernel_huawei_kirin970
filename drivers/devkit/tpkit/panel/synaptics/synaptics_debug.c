@@ -2436,7 +2436,7 @@ static int td43xx_ee_short_normalize_data(signed short * image)
 		} else {
 			tx_rx_delta_size = (TX_RX_BUF_MAX<=(tx_num*rx_num*MAX_CAP_DATA_SIZE))?TX_RX_BUF_MAX:(tx_num*rx_num*MAX_CAP_DATA_SIZE);
 		}
-		snprintf(g_td43xx_rt95_part_two, PART_ONE_LIMIT_LENGTH, "%s\n", "part_two:");
+		snprintf((char *)g_td43xx_rt95_part_two, PART_ONE_LIMIT_LENGTH, "%s\n", "part_two:");
 		lens += PART_ONE_LIMIT_LENGTH;
 	} else {
 		retval = -ENOMEM;
@@ -2455,7 +2455,7 @@ static int td43xx_ee_short_normalize_data(signed short * image)
 					TS_LOG_ERR("%s(%d), lens is %d larger than buffer\n", __func__, __LINE__,lens);
 					goto exit;
 				}
-				strncat(g_td43xx_rt95_part_two, buf ,sizeof(buf));
+				strncat((char *)g_td43xx_rt95_part_two, buf ,sizeof(buf));
 				if (!((j+EESHORT_PRINT_SHIFT_LENGTH)%rx_num)) {
 					lens += EESHORT_PRINT_SHIFT_LENGTH;
 					if (lens > tx_rx_delta_size) {
@@ -2463,7 +2463,7 @@ static int td43xx_ee_short_normalize_data(signed short * image)
 						TS_LOG_ERR("%s(%d), lens is %d larger than buffer\n", __func__, __LINE__,lens);
 						goto exit;
 					}
-					strncat(g_td43xx_rt95_part_two, "\n", EESHORT_PRINT_SHIFT_LENGTH);
+					strncat((char *)g_td43xx_rt95_part_two, "\n", EESHORT_PRINT_SHIFT_LENGTH);
 				}
 			}
 			else {
@@ -2476,7 +2476,7 @@ static int td43xx_ee_short_normalize_data(signed short * image)
 					TS_LOG_ERR("%s(%d), lens is %d larger than buffer\n", __func__, __LINE__,lens);
 					goto exit;
 				}
-				strncat(g_td43xx_rt95_part_two, buf ,sizeof(buf));
+				strncat((char *)g_td43xx_rt95_part_two, buf ,sizeof(buf));
 				if (!((j+EESHORT_PRINT_SHIFT_LENGTH)%rx_num)) {
 					lens += EESHORT_PRINT_SHIFT_LENGTH;
 					if (lens > tx_rx_delta_size) {
@@ -2484,7 +2484,7 @@ static int td43xx_ee_short_normalize_data(signed short * image)
 						TS_LOG_ERR("%s(%d), lens is %d larger than buffer\n", __func__, __LINE__,lens);
 						goto exit;
 					}
-					strncat(g_td43xx_rt95_part_two, "\n", EESHORT_PRINT_SHIFT_LENGTH);
+					strncat((char *)g_td43xx_rt95_part_two, "\n", EESHORT_PRINT_SHIFT_LENGTH);
 				}
 			}
 			if (temp < part_two_limit) {
@@ -2591,7 +2591,7 @@ static int td43xx_ee_short_report(void)
 		} else {
 			tx_rx_delta_size = (TX_RX_BUF_MAX<=(tx_num*rx_num*MAX_CAP_DATA_SIZE))?TX_RX_BUF_MAX:(tx_num*rx_num*MAX_CAP_DATA_SIZE);
 		}
-		snprintf(g_td43xx_rt95_part_one, PART_ONE_LIMIT_LENGTH, "%s\n", "part_one:");
+		snprintf((char *)g_td43xx_rt95_part_one, PART_ONE_LIMIT_LENGTH, "%s\n", "part_one:");
 		lens += PART_ONE_LIMIT_LENGTH;
 	} else {
 		TestResult = TEST_FAIL;
@@ -2608,7 +2608,7 @@ static int td43xx_ee_short_report(void)
 			TS_LOG_ERR("%s(%d), lens is %d larger than buffer\n", __func__, __LINE__,lens);
 			goto exit;
 		}
-		strncat(g_td43xx_rt95_part_one, buf ,sizeof(buf));
+		strncat((char *)g_td43xx_rt95_part_one, buf ,sizeof(buf));
 		if (!((i+EESHORT_PRINT_SHIFT_LENGTH)%rx_num)) {
 			lens += EESHORT_PRINT_SHIFT_LENGTH;
 			if (lens > tx_rx_delta_size) {
@@ -2616,7 +2616,7 @@ static int td43xx_ee_short_report(void)
 				TS_LOG_ERR("%s(%d), lens is %d larger than buffer\n", __func__, __LINE__,lens);
 				goto exit;
 			}
-			strncat(g_td43xx_rt95_part_one, "\n", EESHORT_PRINT_SHIFT_LENGTH);
+			strncat((char *)g_td43xx_rt95_part_one, "\n", EESHORT_PRINT_SHIFT_LENGTH);
 		}
 		td43xx_rt95_part_one[i] = (td43xx_rt95_part_one[i] > part_one_limit) ? EE_SHORT_TEST_FAIL : EE_SHORT_TEST_PASS;
 		k += NORMAL_NUM_TWO;
@@ -2992,14 +2992,14 @@ static int f54_delta_rx2_report(void)
 			}
 		}
 	} else {
-		snprintf(rx_delta_buf, MAX_CAP_DATA_SIZE, "%s\n", "RX:");
+		snprintf((char *)rx_delta_buf, MAX_CAP_DATA_SIZE, "%s\n", "RX:");
 		for ( i = 0; i < mmi_buf_size; i+=2)
 		{
 			Rawimage_rx1 = (f54->mmi_buf[i]) | (f54->mmi_buf[i+1] << SHIFT_ONE_BYTE);
 			Rawimage_rx2 = (f54->mmi_buf[i+2]) | (f54->mmi_buf[i+3] << SHIFT_ONE_BYTE);
 			Rawimage_rx = abs(Rawimage_rx2 - Rawimage_rx1);
 			snprintf(buf, sizeof(buf),"%3d,", Rawimage_rx);
-			strncat(rx_delta_buf, buf ,sizeof(buf));
+			strncat((char *)rx_delta_buf, buf ,sizeof(buf));
 			rxdelt_cap_abslimit = abs_rxdelt_cap_limit[i/2 - step];
 			if (Rawimage_rx <= rxdelt_cap_abslimit){
 				Result++;
@@ -3012,7 +3012,7 @@ static int f54_delta_rx2_report(void)
 				i += 2;
 				j = 0;
 				step += 1;
-				strncat(rx_delta_buf, "\n", 1);
+				strncat((char *)rx_delta_buf, "\n", 1);
 			}
 		}
 	}
@@ -3105,7 +3105,7 @@ static int f54_delta_tx2_report(void)
 
 	}else{
 
-		snprintf(tx_delta_buf, MAX_CAP_DATA_SIZE, "\n%s\n", "TX:");
+		snprintf((char *)tx_delta_buf, MAX_CAP_DATA_SIZE, "\n%s\n", "TX:");
 		for ( i = 0, j = 0; i < mmi_buf_size; i+=2, j++)
 			Rawimage_tx[j] = (f54->mmi_buf[i]) | (f54->mmi_buf[i+1] << SHIFT_ONE_BYTE);
 
@@ -3117,7 +3117,7 @@ static int f54_delta_tx2_report(void)
 				Rawimage_delta_tx = abs(Rawimage_tx[(tx_n+1)*columns_size+rx_n]
 					- Rawimage_tx[tx_n*columns_size+rx_n]);
 				snprintf(buf, sizeof(buf),"%3d,", Rawimage_delta_tx);
-				strncat(tx_delta_buf, buf ,sizeof(buf));
+				strncat((char *)tx_delta_buf, buf ,sizeof(buf));
 				if(Rawimage_delta_tx <= txdelt_cap_abslimit){
 					Result++;
 				}
@@ -3125,7 +3125,7 @@ static int f54_delta_tx2_report(void)
 					TS_LOG_ERR("[%d,%d]\n",tx_n*columns_size+rx_n,Rawimage_delta_tx);
 				}
 			}
-			strncat(tx_delta_buf, "\n", 1);
+			strncat((char *)tx_delta_buf, "\n", 1);
 		}
 	}
 	if (Result == (mmi_buf_size/2 - columns_size)) {
