@@ -100,6 +100,10 @@
 
 static int kernel_init(void *);
 
+#ifdef CONFIG_HISI_BB
+extern int rdr_hisiap_early_init(void);
+#endif
+
 extern void init_IRQ(void);
 extern void radix_tree_init(void);
 
@@ -599,6 +603,11 @@ asmlinkage __visible void __init start_kernel(void)
 
 	/* trace_printk can be enabled here */
 	early_trace_init();
+
+#ifdef CONFIG_HISI_BB
+	/* startup mntn init set here to cover whole init flow */
+	(void)rdr_hisiap_early_init();
+#endif
 
 	/*
 	 * Set up the scheduler prior starting any interrupts (such as the
