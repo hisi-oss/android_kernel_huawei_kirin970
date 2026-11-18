@@ -94,8 +94,8 @@ static int gps_geofence_wake_release(struct inode *inode, struct file *filp)
 	return 0;
 }
 
-static int gps_geofence_wake_ioctl(struct file *filp,
-				   unsigned int cmd, unsigned int arg)
+static long gps_geofence_wake_ioctl(struct file *filp,
+				   unsigned int cmd, unsigned long arg)
 {
 	pr_info("%s\n", __func__);
 	return 0;

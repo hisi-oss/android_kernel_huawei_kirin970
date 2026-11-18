@@ -17,7 +17,7 @@
 #include <linux/semaphore.h>
 #include <linux/compat.h>
 #include <linux/syscalls.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/delay.h>
 
 #include "oal_util.h"

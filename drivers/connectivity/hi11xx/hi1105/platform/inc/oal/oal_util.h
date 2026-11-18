@@ -194,7 +194,9 @@
 #define ALL   0xFFFF
 
 #ifndef BIT
+#ifndef BIT
 #define BIT(nr) (1UL << (nr))
+#endif
 #endif
 
 #define OAL_BITS_PER_BYTE 8 /* 一个字节中包含的bit数目 */

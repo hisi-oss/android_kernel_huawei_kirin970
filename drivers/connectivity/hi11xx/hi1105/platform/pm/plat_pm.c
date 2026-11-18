@@ -1219,9 +1219,7 @@ static int32_t bfg_wait_tty_resume(struct ps_core_s *ps_core_d)
 {
 #define MAX_TTYRESUME_LOOPCNT 300
 
-#ifdef ASYNCB_SUSPENDED
     uint32_t loop_tty_resume_cnt = 0;
-#endif
 
     if ((ps_core_d->tty) && (ps_core_d->tty->port)) {
 #if ((LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)) && (_PRE_OS_VERSION_LINUX == _PRE_OS_VERSION))
