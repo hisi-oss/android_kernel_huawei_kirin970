@@ -145,6 +145,13 @@ SECTIONS
 	_etext = .;			/* End of text section */
 
 	RO_DATA(PAGE_SIZE)		/* everything from this point to     */
+#ifdef CONFIG_HW_LOGGER
+	__hwlog_tag : {
+		__start_hwlog_tag = .;
+		KEEP(*(__hwlog_tag))
+		__stop_hwlog_tag = .;
+	}
+#endif
 	EXCEPTION_TABLE(8)		/* __init_begin will be marked RO NX */
 	NOTES
 

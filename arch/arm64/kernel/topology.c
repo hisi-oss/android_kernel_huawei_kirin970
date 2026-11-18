@@ -351,6 +351,48 @@ static void __init reset_cpu_topology(void)
 	}
 }
 
+#ifdef CONFIG_ARCH_HISI
+static struct cpumask fast_cpu_mask;
+static struct cpumask slow_cpu_mask;
+
+void hisi_get_fast_cpus(struct cpumask *cpumask)
+{
+	cpumask_copy(cpumask, &fast_cpu_mask);
+}
+EXPORT_SYMBOL(hisi_get_fast_cpus);
+
+void hisi_get_slow_cpus(struct cpumask *cpumask)
+{
+	cpumask_copy(cpumask, &slow_cpu_mask);
+}
+EXPORT_SYMBOL(hisi_get_slow_cpus);
+
+static void __init init_fast_slow_cpus(void)
+{
+	int cpu;
+
+	cpumask_clear(&fast_cpu_mask);
+	cpumask_clear(&slow_cpu_mask);
+
+	for_each_possible_cpu(cpu) {
+		struct device_node *cn = of_get_cpu_node(cpu, NULL);
+
+		if (!cn)
+			continue;
+		if (of_device_is_compatible(cn, "arm,cortex-a53"))
+			cpumask_set_cpu(cpu, &slow_cpu_mask);
+		else
+			cpumask_set_cpu(cpu, &fast_cpu_mask);
+		of_node_put(cn);
+	}
+
+	if (cpumask_empty(&fast_cpu_mask) || cpumask_empty(&slow_cpu_mask)) {
+		cpumask_setall(&fast_cpu_mask);
+		cpumask_clear(&slow_cpu_mask);
+	}
+}
+#endif
+
 void __init init_cpu_topology(void)
 {
 	reset_cpu_topology();
@@ -363,4 +405,8 @@ void __init init_cpu_topology(void)
 		reset_cpu_topology();
 	else
 		set_sched_topology(arm64_topology);
+
+#ifdef CONFIG_ARCH_HISI
+	init_fast_slow_cpus();
+#endif
 }

@@ -47,6 +47,11 @@ int pcibus_to_node(struct pci_bus *bus);
 /* Enable topology flag updates */
 #define arch_update_cpu_topology topology_update_cpu_topology
 
+#ifdef CONFIG_ARCH_HISI
+void hisi_get_fast_cpus(struct cpumask *cpumask);
+void hisi_get_slow_cpus(struct cpumask *cpumask);
+#endif
+
 #include <asm-generic/topology.h>
 
 #endif /* _ASM_ARM_TOPOLOGY_H */

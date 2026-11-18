@@ -93,6 +93,8 @@ extern void create_pgd_mapping(struct mm_struct *mm, phys_addr_t phys,
 			       pgprot_t prot, bool page_mappings_only);
 extern void *fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot);
 extern void mark_linear_text_alias_ro(void);
+extern void change_secpage_range(phys_addr_t phys, unsigned long addr,
+				 unsigned long size, pgprot_t prot);
 
 #endif	/* !__ASSEMBLY__ */
 #endif

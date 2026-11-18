@@ -352,6 +352,139 @@ static phys_addr_t pgd_pgtable_alloc(void)
 	return __pa(ptr);
 }
 
+static void change_pte_range(pmd_t *pmd, phys_addr_t phys,
+			     unsigned long addr, unsigned long end,
+			     pgprot_t prot)
+{
+	pte_t *pte;
+	unsigned long pfn = __phys_to_pfn(phys);
+
+	if (pmd_none(*pmd) || pmd_sect(*pmd)) {
+		phys_addr_t pte_phys;
+
+		spin_unlock(&init_mm.page_table_lock);
+		pte_phys = pgd_pgtable_alloc();
+		spin_lock(&init_mm.page_table_lock);
+
+		pte = pte_set_fixmap(pte_phys);
+		if (pmd_sect(*pmd)) {
+			unsigned long sect_pfn = pmd_pfn(*pmd);
+			int i = 0;
+
+			do {
+				set_pte(pte, pfn_pte(sect_pfn, PAGE_KERNEL));
+				sect_pfn++;
+			} while (pte++, i++, i < PTRS_PER_PTE);
+		}
+		__pmd_populate(pmd, pte_phys, PMD_TYPE_TABLE);
+		flush_tlb_all();
+		pte_clear_fixmap();
+	}
+
+	BUG_ON(pmd_bad(*pmd));
+
+	pte = pte_set_fixmap_offset(pmd, addr);
+	do {
+		set_pte(pte, pfn_pte(pfn, prot));
+		pfn++;
+	} while (pte++, addr += PAGE_SIZE, addr != end);
+
+	pte_clear_fixmap();
+}
+
+static void change_pmd_range(pud_t *pud, phys_addr_t phys,
+			     unsigned long addr, unsigned long end,
+			     pgprot_t prot)
+{
+	pmd_t *pmd;
+	unsigned long next;
+
+	if (pud_none(*pud) || pud_sect(*pud)) {
+		phys_addr_t pmd_phys;
+
+		spin_unlock(&init_mm.page_table_lock);
+		pmd_phys = pgd_pgtable_alloc();
+		spin_lock(&init_mm.page_table_lock);
+
+		pmd = pmd_set_fixmap(pmd_phys);
+		if (pud_sect(*pud)) {
+			unsigned long sect_addr = pud_pfn(*pud) << PAGE_SHIFT;
+			pgprot_t sect_prot = __pgprot(pud_val(*pud) ^ sect_addr);
+			int i = 0;
+
+			do {
+				set_pmd(pmd, __pmd(sect_addr | pgprot_val(sect_prot)));
+				sect_addr += PMD_SIZE;
+			} while (pmd++, i++, i < PTRS_PER_PMD);
+		}
+		__pud_populate(pud, pmd_phys, PUD_TYPE_TABLE);
+		flush_tlb_all();
+		pmd_clear_fixmap();
+	}
+
+	BUG_ON(pud_bad(*pud));
+
+	pmd = pmd_set_fixmap_offset(pud, addr);
+	do {
+		next = pmd_addr_end(addr, end);
+		if (((addr | next | phys) & ~SECTION_MASK) == 0 &&
+		    !pmd_table(*pmd))
+			pmd_set_huge(pmd, phys, prot);
+		else
+			change_pte_range(pmd, phys, addr, next, prot);
+		phys += next - addr;
+	} while (pmd++, addr = next, addr != end);
+
+	pmd_clear_fixmap();
+}
+
+static void change_pud_range(pgd_t *pgd, phys_addr_t phys,
+			     unsigned long addr, unsigned long end,
+			     pgprot_t prot)
+{
+	pud_t *pud;
+	unsigned long next;
+
+	pud = pud_set_fixmap_offset(pgd, addr);
+	do {
+		next = pud_addr_end(addr, end);
+		if (((addr | next | phys) & ~PUD_MASK) == 0 && pud_sect(*pud))
+			pud_set_huge(pud, phys, prot);
+		else
+			change_pmd_range(pud, phys, addr, next, prot);
+		phys += next - addr;
+	} while (pud++, addr = next, addr != end);
+
+	pud_clear_fixmap();
+}
+
+/*
+ * Change the attributes of a linear map range, splitting block mappings
+ * as needed. Used by the secure ION heaps.
+ */
+void change_secpage_range(phys_addr_t phys, unsigned long addr,
+			  unsigned long size, pgprot_t prot)
+{
+	pgd_t *pgd;
+	unsigned long next;
+	unsigned long end = addr + size;
+
+	if (WARN_ON(addr >= end))
+		return;
+
+	if (!PAGE_ALIGNED(phys) || !PAGE_ALIGNED(addr) || !PAGE_ALIGNED(size))
+		return;
+
+	spin_lock(&init_mm.page_table_lock);
+	pgd = pgd_offset(&init_mm, addr);
+	do {
+		next = pgd_addr_end(addr, end);
+		change_pud_range(pgd, phys, addr, next, prot);
+		phys += next - addr;
+	} while (pgd++, addr = next, addr != end);
+	spin_unlock(&init_mm.page_table_lock);
+}
+
 /*
  * This function can only be used to modify existing table entries,
  * without allocating new levels of table. Note that this permits the

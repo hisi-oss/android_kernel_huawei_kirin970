@@ -18,6 +18,7 @@
 #include <asm/cache.h>
 #include <asm/cpu.h>
 #include <asm/cputype.h>
+#include <asm/system_misc.h>
 #include <asm/cpufeature.h>
 
 #include <linux/bitops.h>
@@ -50,6 +51,9 @@ static char *icache_policy_str[] = {
 };
 
 unsigned long __icache_flags;
+
+char *(*arch_read_hardware_id)(void);
+EXPORT_SYMBOL(arch_read_hardware_id);
 
 static const char *const hwcap_str[] = {
 	"fp",
@@ -175,6 +179,9 @@ static int c_show(struct seq_file *m, void *v)
 		seq_printf(m, "CPU part\t: 0x%03x\n", MIDR_PARTNUM(midr));
 		seq_printf(m, "CPU revision\t: %d\n\n", MIDR_REVISION(midr));
 	}
+
+	if (arch_read_hardware_id)
+		seq_printf(m, "Hardware\t: %s\n", arch_read_hardware_id());
 
 	return 0;
 }

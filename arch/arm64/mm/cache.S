@@ -26,6 +26,77 @@
 #include <asm/asm-uaccess.h>
 
 /*
+ *	__flush_dcache_all()
+ *
+ *	Clean and invalidate the whole D-cache by set/way.
+ *
+ *	Corrupted registers: x0-x7, x9-x11
+ */
+__flush_dcache_all:
+	dmb	sy
+	mrs	x0, clidr_el1
+	and	x3, x0, #0x7000000		// LoC
+	lsr	x3, x3, #23
+	cbz	x3, finished
+	mov	x10, #0
+loop1:
+	add	x2, x10, x10, lsr #1
+	lsr	x1, x0, x2
+	and	x1, x1, #7			// cache type at this level
+	cmp	x1, #2
+	b.lt	skip				// no cache or I-cache only
+	mrs	x9, daif			// make CSSELR and CCSIDR access atomic
+	msr	daifset, #2
+	msr	csselr_el1, x10
+	isb
+	mrs	x1, ccsidr_el1
+	msr	daif, x9
+	and	x2, x1, #7			// line size
+	add	x2, x2, #4
+	mov	x4, #0x3ff
+	and	x4, x4, x1, lsr #3		// max way number
+	clz	w5, w4
+	mov	x7, #0x7fff
+	and	x7, x7, x1, lsr #13		// max set number
+loop2:
+	mov	x9, x4
+loop3:
+	lsl	x6, x9, x5
+	orr	x11, x10, x6
+	lsl	x6, x7, x2
+	orr	x11, x11, x6
+	dc	cisw, x11
+	subs	x9, x9, #1
+	b.ge	loop3
+	subs	x7, x7, #1
+	b.ge	loop2
+skip:
+	add	x10, x10, #2
+	cmp	x3, x10
+	b.gt	loop1
+finished:
+	mov	x10, #0
+	msr	csselr_el1, x10
+	dsb	sy
+	isb
+	ret
+ENDPROC(__flush_dcache_all)
+
+/*
+ *	flush_cache_all()
+ *
+ *	Clean and invalidate the D-cache by set/way and invalidate the
+ *	I-cache to the point of unification.
+ */
+ENTRY(flush_cache_all)
+	mov	x12, lr
+	bl	__flush_dcache_all
+	mov	x0, #0
+	ic	ialluis
+	ret	x12
+ENDPROC(flush_cache_all)
+
+/*
  *	flush_icache_range(start,end)
  *
  *	Ensure that the I and D caches are coherent within specified region.
