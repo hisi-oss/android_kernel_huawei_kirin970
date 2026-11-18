@@ -33,6 +33,7 @@
 /* Code sharing between pci-quirks and xhci hcd */
 #include	"xhci-ext-caps.h"
 #include "pci-quirks.h"
+#include "xhci-local-mem.h"
 
 /* xHCI PCI Configuration Registers */
 #define XHCI_SBRN_OFFSET	(0x60)
@@ -1639,7 +1640,7 @@ struct urb_priv {
  * (1K bytes * 8bytes/bit) / (4*32 bits) = 64 segment entries in the table,
  * meaning 64 ring segments.
  * Initial allocated size of the ERST, in number of entries */
-#define	ERST_NUM_SEGS	1
+#define	ERST_NUM_SEGS	2
 /* Initial allocated size of the ERST, in number of entries */
 #define	ERST_SIZE	64
 /* Initial number of event segment rings allocated */
@@ -1848,6 +1849,16 @@ struct xhci_hcd {
 #define XHCI_SNPS_BROKEN_SUSPEND    BIT_ULL(35)
 #define XHCI_NO_SOFT_RETRY	BIT_ULL(40)
 
+#define XHCI_SUPPORT_S3_WAKEUP          (1ULL << 57)
+#define XHCI_CTRL_NYET_ABNORMAL		(1ULL << 58)
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+#define XHCI_DISABLE_LPM		(1ULL << 59)
+#define XHCI_NOT_SUP_SG			(1ULL << 60)
+#define XHCI_HCD_LOCAL_MEM		(1ULL << 61)
+#endif /* CONFIG_USB_DWC3_NYET_ABNORMAL */
+#define XHCI_WARM_RESET_AFTER_INIT	(1ULL << 62)
+#define XHCI_DELAY_CTRL_DATA_STAGE	(1ULL << 63)
+
 	unsigned int		num_active_eps;
 	unsigned int		limit_active_eps;
 	/* There are two roothubs to keep track of bus suspend info for */
@@ -1877,6 +1888,17 @@ struct xhci_hcd {
 	u16			test_mode;
 /* Compliance Mode Timer Triggered every 2 seconds */
 #define COMP_MODE_RCVRY_MSECS 2000
+
+#ifdef CONFIG_HISI_DEBUG_FS
+	struct dentry		*debugfs_root;
+#endif
+	struct notifier_block host_event_nb;
+
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+#define XHCI_DMA_POOL_NUM (9)
+	struct dma_pool		*pool[XHCI_DMA_POOL_NUM];
+	struct xhci_local_dma_manager dma_manager;
+#endif
 
 	/* platform-specific data -- must come last */
 	unsigned long		priv[0] __aligned(sizeof(s64));
@@ -1956,6 +1978,8 @@ char *xhci_get_slot_state(struct xhci_hcd *xhci,
 		struct xhci_container_ctx *ctx);
 void xhci_dbg_trace(struct xhci_hcd *xhci, void (*trace)(struct va_format *),
 			const char *fmt, ...);
+void xhci_dump_op_regs(struct xhci_hcd *xhc);
+void xhci_dump_portsc(struct xhci_hcd *xhc);
 
 /* xHCI memory management */
 void xhci_mem_cleanup(struct xhci_hcd *xhci);

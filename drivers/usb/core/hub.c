@@ -31,10 +31,13 @@
 #include <linux/pm_qos.h>
 
 #include <linux/uaccess.h>
+#include <linux/hisi/usb/chip_usb_log.h>
+#include <linux/hisi/usb/chip_usb_debug_framework.h>
 #include <asm/byteorder.h>
 
 #include "hub.h"
 #include "otg_whitelist.h"
+#include "hisi-usb-core.h"
 
 #define USB_VENDOR_GENESYS_LOGIC		0x05e3
 #define USB_VENDOR_SMSC				0x0424
@@ -1780,9 +1783,12 @@ static int hub_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	 * - If user has indicated to prevent autosuspend by passing
 	 *   usbcore.autosuspend = -1 then keep autosuspend disabled.
 	 */
+
+#ifndef CONFIG_USB_AUTOSUSPEND_DELAY_QUIRK
 #ifdef CONFIG_PM
 	if (hdev->dev.power.autosuspend_delay >= 0)
 		pm_runtime_set_autosuspend_delay(&hdev->dev, 0);
+#endif
 #endif
 
 	/*
@@ -1800,6 +1806,7 @@ static int hub_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	}
 
 	if (hdev->level == MAX_TOPO_LEVEL) {
+		notify_hub_too_deep();
 		dev_err(&intf->dev,
 			"Unsupported bus topology: hub nested too deep\n");
 		return -E2BIG;
@@ -2162,8 +2169,10 @@ void usb_disconnect(struct usb_device **pdev)
 	 * this device (and any of its children) will fail immediately.
 	 * this quiesces everything except pending urbs.
 	 */
-	usb_set_device_state(udev, USB_STATE_NOTATTACHED);
 	dev_info(&udev->dev, "USB disconnect, device number %d\n",
+			udev->devnum);
+	usb_set_device_state(udev, USB_STATE_NOTATTACHED);
+	dev_info(&udev->dev, "USB disconnect, finish set state device number %d\n",
 			udev->devnum);
 
 	/*
@@ -2172,7 +2181,11 @@ void usb_disconnect(struct usb_device **pdev)
 	 */
 	pm_runtime_barrier(&udev->dev);
 
+	dev_info(&udev->dev, "USB disconnect, try lock device number %d\n",
+			udev->devnum);
 	usb_lock_device(udev);
+	dev_info(&udev->dev, "USB disconnect, locked device number %d\n",
+			udev->devnum);
 
 	hub_disconnect_children(udev);
 
@@ -2207,6 +2220,7 @@ void usb_disconnect(struct usb_device **pdev)
 	 * for de-configuring the device and invoking the remove-device
 	 * notifier chain (used by usbfs and possibly others).
 	 */
+	hiusb_dev_info(&udev->dev, "delete device\n");
 	device_del(&udev->dev);
 
 	/* Free the device number and delete the parent's children[]
@@ -2225,6 +2239,7 @@ void usb_disconnect(struct usb_device **pdev)
 	hub_free_dev(udev);
 
 	put_device(&udev->dev);
+	hiusb_pr_info("--\n");
 }
 
 #ifdef CONFIG_USB_ANNOUNCE_NEW_DEVICES
@@ -2491,8 +2506,11 @@ int usb_new_device(struct usb_device *udev)
 	usb_disable_autosuspend(udev);
 
 	err = usb_enumerate_device(udev);	/* Read descriptors */
-	if (err < 0)
+	if (err < 0) {
+		hiusb_pr_err("enum device failed\n");
+		usb_debug_event_notify(USB_CORE_HOST_ENUM_ERR);
 		goto fail;
+	}
 	dev_dbg(&udev->dev, "udev %d, busnum %d, minor = %d\n",
 			udev->devnum, udev->bus->busnum,
 			(((udev->bus->busnum-1) * 128) + (udev->devnum-1)));
@@ -3348,7 +3366,13 @@ static int finish_port_resume(struct usb_device *udev)
 		 * the device will be rediscovered.
 		 */
  retry_reset_resume:
+#ifdef CONFIG_USB_PM_NO_RESET_RESUM
+		if ((udev->quirks & USB_QUIRK_RESET) ||
+				((udev->quirks & USB_QUIRK_PM_NO_RESET_RESUME) &&
+				 udev->do_dpm_resume))
+#else
 		if (udev->quirks & USB_QUIRK_RESET)
+#endif
 			status = -ENODEV;
 		else
 			status = usb_reset_and_verify_device(udev);
@@ -3428,9 +3452,16 @@ static int wait_for_connected(struct usb_device *udev,
 		struct usb_hub *hub, int *port1,
 		u16 *portchange, u16 *portstatus)
 {
+#ifdef CONFIG_USB_WAIT_FOR_CONNECTED_ACCURATELY
+	unsigned long jiffies_expire = jiffies + 2 * HZ;
+#endif
 	int status = 0, delay_ms = 0;
 
+#ifdef CONFIG_USB_WAIT_FOR_CONNECTED_ACCURATELY
+	while (delay_ms < 2000 && time_before(jiffies, jiffies_expire)) {
+#else
 	while (delay_ms < 2000) {
+#endif
 		if (status || *portstatus & USB_PORT_STAT_CONNECTION)
 			break;
 		if (!port_is_power_on(hub, *portstatus)) {
@@ -3498,6 +3529,12 @@ int usb_port_resume(struct usb_device *udev, pm_message_t msg)
 
 	usb_lock_port(port_dev);
 
+#ifdef CONFIG_USB_PM_NO_RESET_RESUM
+	/* PM_EVENT_RESUME: System resume */
+	if (msg.event == PM_EVENT_RESUME)
+		udev->do_dpm_resume = 1;
+#endif
+
 	/* Skip the initial Clear-Suspend step for a remote wakeup */
 	status = hub_port_status(hub, port1, &portstatus, &portchange);
 	if (status == 0 && !port_is_suspended(hub, portstatus)) {
@@ -3562,6 +3599,10 @@ int usb_port_resume(struct usb_device *udev, pm_message_t msg)
 		/* Try to enable USB3 LTM */
 		usb_enable_ltm(udev);
 	}
+
+#ifdef CONFIG_USB_PM_NO_RESET_RESUM
+	udev->do_dpm_resume = 0;
+#endif
 
 	usb_unlock_port(port_dev);
 
@@ -5363,7 +5404,13 @@ static void hub_event(struct work_struct *work)
 			pm_runtime_get_noresume(&port_dev->dev);
 			pm_runtime_barrier(&port_dev->dev);
 			usb_lock_port(port_dev);
+#ifdef CONFIG_USB_DOCK_HEADSET_QUIRK
+			if (check_vendor_dock_quirk(hdev, hub, i))
+				port_event(hub, i);
+#else
 			port_event(hub, i);
+#endif
+
 			usb_unlock_port(port_dev);
 			pm_runtime_put_sync(&port_dev->dev);
 		}
@@ -5765,6 +5812,12 @@ done:
 	return 0;
 
 re_enumerate:
+	/*
+	 * udev->bos may update during reset,
+	 * make sure usb2_hw_lpm_enabled cleared
+	 */
+	if (udev->usb2_hw_lpm_enabled == 1)
+		usb_disable_usb2_hardware_lpm(udev);
 	usb_release_bos_descriptor(udev);
 	udev->bos = bos;
 re_enumerate_no_bos:

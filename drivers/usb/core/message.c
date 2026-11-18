@@ -18,9 +18,12 @@
 #include <linux/usb/cdc.h>
 #include <linux/usb/quirks.h>
 #include <linux/usb/hcd.h>	/* for usbcore internals */
+#include <linux/hisi/usb/chip_usb_log.h>
+#include <linux/hisi/usb/chip_usb_debug_framework.h>
 #include <asm/byteorder.h>
 
 #include "usb.h"
+#include "hisi-usb-core.h"
 
 static void cancel_async_set_config(struct usb_device *udev);
 
@@ -61,6 +64,13 @@ static int usb_start_wait_urb(struct urb *urb, int timeout, int *actual_length)
 	if (!wait_for_completion_timeout(&ctx.done, expire)) {
 		usb_kill_urb(urb);
 		retval = (ctx.status == -ENOENT ? -ETIMEDOUT : ctx.status);
+		usb_debug_event_notify(USB_CORE_HOST_TRANS_TIMEOUT);
+		hiusb_pr_err("%s timed out on ep%d%s len=%u/%u\n",
+			current->comm,
+			usb_endpoint_num(&urb->ep->desc),
+			usb_urb_dir_in(urb) ? "in" : "out",
+			urb->actual_length,
+			urb->transfer_buffer_length);
 
 		dev_dbg(&urb->dev->dev,
 			"%s timed out on ep%d%s len=%u/%u\n",
@@ -1185,6 +1195,7 @@ void usb_disable_device(struct usb_device *dev, int skip_ep0)
 {
 	int i;
 
+	hiusb_dev_info(&dev->dev, "++\n");
 	/* getting rid of interfaces will disconnect
 	 * any drivers bound to them (a key side effect)
 	 */
@@ -1204,6 +1215,8 @@ void usb_disable_device(struct usb_device *dev, int skip_ep0)
 			interface = dev->actconfig->interface[i];
 			if (!device_is_registered(&interface->dev))
 				continue;
+			hiusb_dev_info(&dev->dev, "unregistering interface %s\n",
+				       dev_name(&interface->dev));
 			dev_dbg(&dev->dev, "unregistering interface %s\n",
 				dev_name(&interface->dev));
 			remove_intf_ep_devs(interface);
@@ -1226,6 +1239,7 @@ void usb_disable_device(struct usb_device *dev, int skip_ep0)
 		if (dev->state == USB_STATE_CONFIGURED)
 			usb_set_device_state(dev, USB_STATE_ADDRESS);
 	}
+	hiusb_dev_info(&dev->dev, "finish unregistering interface\n");
 
 	dev_dbg(&dev->dev, "%s nuking %s URBs\n", __func__,
 		skip_ep0 ? "non-ep0" : "all");
@@ -1795,10 +1809,12 @@ free_interfaces:
 		}
 
 		i = dev->bus_mA - usb_get_max_power(dev, cp);
-		if (i < 0)
+		if (i < 0) {
+			notify_power_insufficient();
 			dev_warn(&dev->dev, "new config #%d exceeds power "
 					"limit by %dmA\n",
 					configuration, -i);
+		}
 	}
 
 	/* Wake up the device so we can send it the Set-Config request */

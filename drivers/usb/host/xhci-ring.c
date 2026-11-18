@@ -71,6 +71,10 @@
 #include "xhci-trace.h"
 #include "xhci-mtk.h"
 
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+#include <linux/hisi/usb/hisi_usb.h>
+#endif
+
 /*
  * Returns zero if the TRB isn't in this segment, otherwise it returns the DMA
  * address of the TRB.
@@ -1031,6 +1035,14 @@ void xhci_stop_endpoint_command_watchdog(unsigned long arg)
 	spin_unlock_irqrestore(&xhci->lock, flags);
 	xhci_dbg_trace(xhci, trace_xhci_dbg_cancel_urb,
 			"xHCI host controller is dead.");
+
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+	if ((xhci->quirks & XHCI_CTRL_NYET_ABNORMAL) &&
+			!(xhci->xhc_state & XHCI_STATE_REMOVING)) {
+		xhci_warn(xhci, "arm usb stop endpoint command failed, use hifi usb\n");
+		chip_usb_otg_event(START_AP_USE_HIFIUSB);
+	}
+#endif /* CONFIG_USB_DWC3_NYET_ABNORMAL */
 }
 
 static void update_ring_for_set_deq_completion(struct xhci_hcd *xhci,
@@ -1381,6 +1393,10 @@ void xhci_handle_command_timeout(struct work_struct *work)
 	struct xhci_hcd *xhci;
 	unsigned long flags;
 	u64 hw_ring_state;
+	int ret;
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+	int hc_died = 0;
+#endif
 
 	xhci = container_of(to_delayed_work(work), struct xhci_hcd, cmd_timer);
 
@@ -1401,6 +1417,9 @@ void xhci_handle_command_timeout(struct work_struct *work)
 	hw_ring_state = xhci_read_64(xhci, &xhci->op_regs->cmd_ring);
 	if (hw_ring_state == ~(u64)0) {
 		xhci_hc_died(xhci);
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+		hc_died = 1;
+#endif
 		goto time_out_completed;
 	}
 
@@ -1409,12 +1428,28 @@ void xhci_handle_command_timeout(struct work_struct *work)
 		/* Prevent new doorbell, and start command abort */
 		xhci->cmd_ring_state = CMD_RING_STATE_ABORTED;
 		xhci_dbg(xhci, "Command timeout\n");
-		xhci_abort_cmd_ring(xhci, flags);
+		ret = xhci_abort_cmd_ring(xhci, flags);
+		if (ret)
+			xhci_info(xhci,"abort cmd ring failed ret %d\n", ret);
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+		if (unlikely(ret == -ENODEV))
+			hc_died = 1;
+#endif
 		goto time_out_completed;
 	}
-
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+	if ((xhci->quirks & XHCI_CTRL_NYET_ABNORMAL) &&
+		!(xhci->xhc_state & XHCI_STATE_REMOVING)) {
+		hc_died = 1;
+		xhci_quiesce(xhci);
+		xhci_hc_died(xhci);
+		xhci_info(xhci, "xHCI host controller is dead\n");
+		goto time_out_completed;
+	}
+#endif
 	/* host removed. Bail out */
-	if (xhci->xhc_state & XHCI_STATE_REMOVING) {
+	if ((xhci->xhc_state & XHCI_STATE_REMOVING) ||
+			!(hw_ring_state & CMD_RING_RUNNING)) {
 		xhci_dbg(xhci, "host removed, ring start fail?\n");
 		xhci_cleanup_command_queue(xhci);
 
@@ -1422,11 +1457,21 @@ void xhci_handle_command_timeout(struct work_struct *work)
 	}
 
 	/* command timeout on stopped ring, ring can't be aborted */
-	xhci_dbg(xhci, "Command timeout on stopped ring\n");
+	xhci_info(xhci, "Command timeout on stopped ring\n");
 	xhci_handle_stopped_cmd_ring(xhci, xhci->current_cmd);
 
 time_out_completed:
 	spin_unlock_irqrestore(&xhci->lock, flags);
+
+#ifdef CONFIG_USB_DWC3_NYET_ABNORMAL
+	if (hc_died && (xhci->quirks & XHCI_CTRL_NYET_ABNORMAL) &&
+			!(xhci->xhc_state & XHCI_STATE_REMOVING)) {
+		xhci_warn(xhci, "arm usb abnormal, use hifi usb\n");
+
+		chip_usb_otg_event(START_AP_USE_HIFIUSB);
+
+	}
+#endif /* CONFIG_USB_DWC3_NYET_ABNORMAL */
 	return;
 }
 
@@ -3519,6 +3564,7 @@ int xhci_queue_ctrl_tx(struct xhci_hcd *xhci, gfp_t mem_flags,
 	u32 field;
 	struct urb_priv *urb_priv;
 	struct xhci_td *td;
+	int first_trb_giveback = 0;
 
 	ep_ring = xhci_urb_to_transfer_ring(xhci, urb);
 	if (!ep_ring)
@@ -3582,6 +3628,17 @@ int xhci_queue_ctrl_tx(struct xhci_hcd *xhci, gfp_t mem_flags,
 		  /* Immediate data in pointer */
 		  field);
 
+	if ((xhci->quirks & XHCI_DELAY_CTRL_DATA_STAGE) &&
+			urb->transfer_buffer_length > 0) {
+		xhci_dbg(xhci, "delay data stage\n");
+		first_trb_giveback = 1;
+		giveback_first_trb(xhci, slot_id, ep_index, 0,
+				start_cycle, start_trb);
+		wmb();
+
+		mdelay(2);
+	}
+
 	/* If there's data, queue data TRBs */
 	/* Only set interrupt on short packet for IN endpoints */
 	if (usb_urb_dir_in(urb))
@@ -3611,6 +3668,21 @@ int xhci_queue_ctrl_tx(struct xhci_hcd *xhci, gfp_t mem_flags,
 	/* Save the DMA address of the last TRB in the TD */
 	td->last_trb = ep_ring->enqueue;
 
+	if ((xhci->quirks & XHCI_CTRL_NYET_ABNORMAL) &&
+			(setup->bRequestType & USB_DIR_IN)) {
+		xhci_dbg(xhci, "delay status stage\n");
+		if (first_trb_giveback)
+			xhci_ring_ep_doorbell(xhci, slot_id, ep_index, 0);
+		else
+			giveback_first_trb(xhci, slot_id, ep_index, 0,
+					start_cycle, start_trb);
+		wmb();
+
+		mdelay(2);
+
+		first_trb_giveback = 1;
+	}
+
 	/* Queue status TRB - see Table 7 and sections 4.11.2.2 and 6.4.1.2.3 */
 	/* If the device sent data, the status stage is an OUT transfer */
 	if (urb->transfer_buffer_length > 0 && setup->bRequestType & USB_DIR_IN)
@@ -3623,9 +3695,12 @@ int xhci_queue_ctrl_tx(struct xhci_hcd *xhci, gfp_t mem_flags,
 			TRB_INTR_TARGET(0),
 			/* Event on completion */
 			field | TRB_IOC | TRB_TYPE(TRB_STATUS) | ep_ring->cycle_state);
+	if (first_trb_giveback)
+		xhci_ring_ep_doorbell(xhci, slot_id, ep_index, 0);
+	else
+		giveback_first_trb(xhci, slot_id, ep_index, 0,
+				start_cycle, start_trb);
 
-	giveback_first_trb(xhci, slot_id, ep_index, 0,
-			start_cycle, start_trb);
 	return 0;
 }
 
@@ -3984,6 +4059,12 @@ int xhci_queue_isoc_tx_prepare(struct xhci_hcd *xhci, gfp_t mem_flags,
 	xdev = xhci->devs[slot_id];
 	xep = &xhci->devs[slot_id]->eps[ep_index];
 	ep_ring = xdev->eps[ep_index].ring;
+	if (!ep_ring) {
+		xhci_info(xhci, "%s: ep%d's ring is NULL\n",
+				__func__, ep_index);
+		return -EINVAL;
+	}
+
 	ep_ctx = xhci_get_ep_ctx(xhci, xdev->out_ctx, ep_index);
 
 	num_trbs = 0;

@@ -394,8 +394,14 @@ static void rndis_response_available(void *_rndis)
 	__le32				*data = req->buf;
 	int				status;
 
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+	if (atomic_read(&rndis->notify_count) == -1 ||
+	    atomic_inc_return(&rndis->notify_count) != 1)
+		return;
+#else
 	if (atomic_inc_return(&rndis->notify_count) != 1)
 		return;
+#endif
 
 	/* Send RNDIS RESPONSE_AVAILABLE notification; a
 	 * USB_CDC_NOTIFY_RESPONSE_AVAILABLE "should" work too
@@ -426,7 +432,11 @@ static void rndis_response_complete(struct usb_ep *ep, struct usb_request *req)
 	case -ECONNRESET:
 	case -ESHUTDOWN:
 		/* connection gone */
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+		atomic_set(&rndis->notify_count, -1);
+#else
 		atomic_set(&rndis->notify_count, 0);
+#endif
 		break;
 	default:
 		DBG(cdev, "RNDIS %s response error %d, %d/%d\n",
@@ -556,6 +566,9 @@ static int rndis_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 			if (config_ep_by_speed(cdev->gadget, f, rndis->notify))
 				goto fail;
 		}
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+		atomic_set(&rndis->notify_count, 0);
+#endif
 		usb_ep_enable(rndis->notify);
 
 	} else if (intf == rndis->data_id) {
@@ -707,6 +720,9 @@ rndis_bind(struct usb_configuration *c, struct usb_function *f)
 	 */
 	if (!rndis_opts->bound) {
 		gether_set_gadget(rndis_opts->net, cdev->gadget);
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+		SET_NETDEV_DEV(rndis_opts->net, &rndis_opts->dev);
+#endif
 		status = gether_register_netdev(rndis_opts->net);
 		if (status)
 			goto fail;
@@ -911,10 +927,17 @@ static void rndis_free_inst(struct usb_function_instance *f)
 			free_netdev(opts->net);
 	}
 
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+	device_unregister(&opts->dev);
+#endif
+
 	kfree(opts->rndis_interf_group);	/* single VLA chunk */
 	kfree(opts);
 }
 
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+#include "function-hisi/f_rndis_chip.c"
+#else
 static struct usb_function_instance *rndis_alloc_inst(void)
 {
 	struct f_rndis_opts *opts;
@@ -956,6 +979,7 @@ static struct usb_function_instance *rndis_alloc_inst(void)
 
 	return &opts->func_inst;
 }
+#endif
 
 static void rndis_free(struct usb_function *f)
 {

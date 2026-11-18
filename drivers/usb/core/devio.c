@@ -56,6 +56,7 @@
 #include <linux/moduleparam.h>
 
 #include "usb.h"
+#include "hisi-usb-core.h"
 
 #define USB_MAXBUS			64
 #define USB_DEVICE_MAX			(USB_MAXBUS * 128)
@@ -849,7 +850,7 @@ static int check_ctrlrecip(struct usb_dev_state *ps, unsigned int requesttype,
 	 * class specification, which we always want to allow as it is used
 	 * to query things like ink level, etc.
 	 */
-	if (requesttype == 0xa1 && request == 0) {
+	if (requesttype == 0xa1 && request == 0 && ps->dev->actconfig) {
 		alt_setting = usb_find_alt_setting(ps->dev->actconfig,
 						   index >> 8, index & 0xff);
 		if (alt_setting
@@ -1016,7 +1017,14 @@ static int usbdev_open(struct inode *inode, struct file *file)
 	if (!dev)
 		goto out_free_ps;
 
+#ifndef CONFIG_USB_DEVICE_READ_USE_TRYLOCK
 	usb_lock_device(dev);
+#else
+	if (usb_device_read_usb_trylock_device(dev)) {
+		usb_put_dev(dev);
+		goto out_free_ps;
+	}
+#endif
 	if (dev->state == USB_STATE_NOTATTACHED)
 		goto out_unlock_device;
 
@@ -1499,6 +1507,8 @@ static int proc_do_submiturb(struct usb_dev_state *ps, struct usbdevfs_urb *uurb
 	u = 0;
 	switch (uurb->type) {
 	case USBDEVFS_URB_TYPE_CONTROL:
+		if (is_in)
+			allow_short = true;
 		if (!usb_endpoint_xfer_control(&ep->desc))
 			return -EINVAL;
 		/* min 8 byte setup packet */
