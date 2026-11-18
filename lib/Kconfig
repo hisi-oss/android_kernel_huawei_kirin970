@@ -589,4 +589,10 @@ config PRIME_NUMBERS
 config STRING_SELFTEST
 	bool "Test string functions"
 
+config HISI_SECUREC
+	bool "hisi secure libc"
+	default n
+	help
+	  Say 'Y' hisilicon secure libc support.
+
 endmenu
