@@ -135,6 +135,12 @@ static void __uart_start(struct tty_struct *tty)
 
 	if (port && !uart_tx_stopped(port))
 		port->ops->start_tx(port);
+#if (defined CONFIG_HISI_AMBA_PL011) || (defined CONFIG_SERIAL_UART_V500)
+	else
+		dev_info(port->dev,
+		         "%s: UART%d start transfer failed! [sfc = %lu],[hfc = %d]\n",
+		         __func__, port->line, tty->stopped, port->hw_stopped);
+#endif
 }
 
 static void uart_start(struct tty_struct *tty)

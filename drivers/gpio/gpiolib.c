@@ -34,6 +34,10 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/gpio.h>
 
+#ifdef CONFIG_GPIO_PL061
+#include "hisi_gpio.h"
+#endif
+
 /* Implementation infrastructure for GPIO interfaces.
  *
  * The GPIO programming interface allows for inlining speed-critical
@@ -170,15 +174,18 @@ EXPORT_SYMBOL_GPL(gpiod_to_chip);
 static int gpiochip_find_base(int ngpio)
 {
 	struct gpio_device *gdev;
-	int base = ARCH_NR_GPIOS - ngpio;
+	int base = 0;
 
 	list_for_each_entry_reverse(gdev, &gpio_devices, list) {
 		/* found a free space? */
 		if (gdev->base + gdev->ngpio <= base)
 			break;
-		else
+		else{
 			/* nope, check the space right before the chip */
-			base = gdev->base - ngpio;
+			base = gdev->base + ngpio;
+			if (base > ARCH_NR_GPIOS)
+				return -ENOSPC;
+		}
 	}
 
 	if (gpio_is_valid(base)) {
@@ -1187,7 +1194,7 @@ int gpiochip_add_data(struct gpio_chip *chip, void *data)
 	gdev->descs = kcalloc(chip->ngpio, sizeof(gdev->descs[0]), GFP_KERNEL);
 	if (!gdev->descs) {
 		status = -ENOMEM;
-		goto err_free_ida;
+		goto err_free_gdev;
 	}
 
 	if (chip->ngpio == 0) {
@@ -1302,9 +1309,8 @@ err_free_label:
 	kfree(gdev->label);
 err_free_descs:
 	kfree(gdev->descs);
-err_free_ida:
-	ida_simple_remove(&gpio_ida, gdev->id);
 err_free_gdev:
+	ida_simple_remove(&gpio_ida, gdev->id);
 	/* failures here can mean systems won't boot... */
 	pr_err("%s: GPIOs %d..%d (%s) failed to register\n", __func__,
 	       gdev->base, gdev->base + gdev->ngpio - 1,
@@ -1861,6 +1867,15 @@ static inline void gpiochip_irqchip_free_valid_mask(struct gpio_chip *gpiochip)
 
 #endif /* CONFIG_GPIOLIB_IRQCHIP */
 
+int gpiochip_hi6502_request(struct gpio_chip *chip, unsigned int offset)
+{
+	return pinctrl_request_gpio(chip->gpiodev->base + offset);
+}
+
+void gpiochip_hi6502_free(struct gpio_chip *chip, unsigned int offset)
+{
+	pinctrl_free_gpio(chip->gpiodev->base + offset);
+}
 /**
  * gpiochip_generic_request() - request the gpio function for a pin
  * @chip: the gpiochip owning the GPIO
@@ -1868,6 +1883,11 @@ static inline void gpiochip_irqchip_free_valid_mask(struct gpio_chip *gpiochip)
  */
 int gpiochip_generic_request(struct gpio_chip *chip, unsigned offset)
 {
+#ifdef CONFIG_GPIO_PL061
+	struct pl061 *gc = container_of(chip, struct pl061, gc);
+	if (pl061_check_security_status(gc))
+		return -EBUSY;
+#endif
 	return pinctrl_request_gpio(chip->gpiodev->base + offset);
 }
 EXPORT_SYMBOL_GPL(gpiochip_generic_request);
@@ -1879,6 +1899,11 @@ EXPORT_SYMBOL_GPL(gpiochip_generic_request);
  */
 void gpiochip_generic_free(struct gpio_chip *chip, unsigned offset)
 {
+#ifdef CONFIG_GPIO_PL061
+	struct pl061 *gc = container_of(chip, struct pl061, gc);
+	if (pl061_check_security_status(gc))
+		return;
+#endif
 	pinctrl_free_gpio(chip->gpiodev->base + offset);
 }
 EXPORT_SYMBOL_GPL(gpiochip_generic_free);
@@ -2385,7 +2410,6 @@ int gpiod_direction_output_raw(struct gpio_desc *desc, int value)
 	return _gpiod_direction_output_raw(desc, value);
 }
 EXPORT_SYMBOL_GPL(gpiod_direction_output_raw);
-
 /**
  * gpiod_direction_output - set the GPIO direction to output
  * @desc:	GPIO to set to output

@@ -625,4 +625,7 @@ config RANDOM_TRUST_BOOTLOADER
 	  believe its RNG facilities may be faulty. This may also be configured
 	  at boot time with "random.trust_bootloader=on/off".
 
+source "drivers/char/acm/Kconfig"
+source "drivers/char/hw_random/hisi_trng/Kconfig"
+
 endmenu

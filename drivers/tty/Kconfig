@@ -491,4 +491,14 @@ config LDISC_AUTOLOAD
 	  dev.tty.ldisc_autoload sysctl, this configuration option will
 	  only set the default value of this functionality.
 
+config HISI_TTY
+       bool "hisi tty"
+       default n
+
+config HISI_SHOWACPU_FLUSH_CACHE
+	bool "hisi showacpu flush cache"
+	default n
+	help
+	  This enable flush cache all in showacpu after spin_unclock.
+
 endif # TTY

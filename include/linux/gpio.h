@@ -43,6 +43,14 @@ struct gpio {
 	const char	*label;
 };
 
+struct gpio_dump {
+	unsigned int	offset;
+	char	label_t;
+	char	label_f;
+};
+
+void get_gpio_dump(void);
+
 #ifdef CONFIG_GPIOLIB
 
 #ifdef CONFIG_ARCH_HAVE_CUSTOM_GPIO_H

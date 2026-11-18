@@ -20,6 +20,7 @@
 #include <linux/of.h>
 #include <linux/pinctrl/pinctrl.h>
 #include <linux/slab.h>
+#include <linux/hisi/hisi_usb_phy_chip.h>
 
 #include "core.h"
 #include "devicetree.h"
@@ -270,7 +271,23 @@ int pinctrl_dt_to_map(struct pinctrl *p, struct pinctrl_dev *pctldev)
 				ret = -EINVAL;
 				goto err;
 			}
-
+#ifdef CONFIG_GPIO_HI6502
+		if (strstr(np_config->name, "6502gpio") != NULL) {
+			if (phy_type == HISI_USB_PHY_CHIP) {
+				if (strstr(np_config->name, "t6502") != NULL) {
+					dev_err(p->dev, "config  %s t28 need cacel DT\n",
+						np_config->name);
+					continue;
+				}
+			} else if (phy_type == SNOPSYS_USB_PHY_CHIP) {
+				if (strstr(np_config->name, "s6502") != NULL) {
+					dev_err(p->dev, "config  %s s28 need cancel DT\n",
+						np_config->name);
+					continue;
+				}
+			}
+		}
+#endif
 			/* Parse the node */
 			ret = dt_to_map_one_config(p, pctldev, statename,
 						   np_config);
