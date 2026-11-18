@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0
+export TARGET_ARM_TYPE := arm64
+export CFG_PLATFORM := kirin970
+export OBB_PRODUCT_NAME := kirin970
+export TARGET_BOARD_PLATFORM := kirin970
+export TARGET_BUILD_VARIANT := user
 VERSION = 4
 PATCHLEVEL = 14
 SUBLEVEL = 357
@@ -439,6 +444,12 @@ LINUXINCLUDE    := \
 		$(if $(KBUILD_SRC), -I$(srctree)/include) \
 		-I$(objtree)/include \
 		$(USERINCLUDE)
+
+LINUXINCLUDE += -I$(srctree)/include/linux/hisi \
+		-I$(srctree)/drivers \
+		-I$(srctree)/drivers/huawei_platform \
+		-I$(srctree)/lib/libc_sec/securec_v2/include \
+		-I$(srctree)/drivers/hisi/ap/platform/$(TARGET_BOARD_PLATFORM)
 
 KBUILD_AFLAGS   := -D__ASSEMBLY__
 KBUILD_CFLAGS   := -Wall -Wundef -Wstrict-prototypes -Wno-trigraphs \
