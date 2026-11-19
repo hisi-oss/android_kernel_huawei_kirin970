@@ -924,7 +924,7 @@ static int __generate_random_data(uint8_t *data, uint32_t size)
 		return -EFAULT;
 	}
 
-	get_random_bytes_arch((void *)data, size);
+	get_random_bytes((void *)data, size);
 
 	for (i = 0; i < size; i++)
 		if (data[i] != 0)
