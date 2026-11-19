@@ -62,6 +62,10 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/ipi.h>
 
+#include <linux/hisi/hisi_fiq.h>
+#include <linux/hisi/hkip_hhee.h>
+#include <linux/hisi/rpmb.h>
+
 DEFINE_PER_CPU_READ_MOSTLY(int, cpu_number);
 EXPORT_PER_CPU_SYMBOL(cpu_number);
 
@@ -78,11 +82,20 @@ enum ipi_msg_type {
 	IPI_RESCHEDULE,
 	IPI_CALL_FUNC,
 	IPI_CPU_STOP,
-	IPI_CPU_CRASH_STOP,
 	IPI_TIMER,
 	IPI_IRQ_WORK,
-	IPI_WAKEUP
+	IPI_SECURE_RPMB,
+	IPI_MNTN_INFORM,
+	IPI_CPU_BACKTRACE,
+	IPI_HISEE_INFORM,
+	IPI_CPU_CRASH_STOP,
+	IPI_WAKEUP,
+	IPI_HIEPS_INFORM,
+	IPI_HHEE_INFORM,
 };
+
+extern void hisee_active(void);
+extern void hieps_active(void);
 
 #ifdef CONFIG_HOTPLUG_CPU
 static int op_cpu_kill(unsigned int cpu);
@@ -729,10 +742,16 @@ static const char *ipi_types[NR_IPI] __tracepoint_string = {
 	S(IPI_RESCHEDULE, "Rescheduling interrupts"),
 	S(IPI_CALL_FUNC, "Function call interrupts"),
 	S(IPI_CPU_STOP, "CPU stop interrupts"),
-	S(IPI_CPU_CRASH_STOP, "CPU stop (for crash dump) interrupts"),
 	S(IPI_TIMER, "Timer broadcast interrupts"),
 	S(IPI_IRQ_WORK, "IRQ work interrupts"),
+	S(IPI_SECURE_RPMB, "HISI Secure RPMB"),
+	S(IPI_MNTN_INFORM, "HISI MNTN Inform"),
+	S(IPI_CPU_BACKTRACE, "CPU backtrace"),
+	S(IPI_HISEE_INFORM, "HISI HISEE INFORM"),
+	S(IPI_CPU_CRASH_STOP, "CPU stop (for crash dump) interrupts"),
 	S(IPI_WAKEUP, "CPU wake-up interrupts"),
+	S(IPI_HIEPS_INFORM, "HISI HIEPS INFORM"),
+	S(IPI_HHEE_INFORM, "HKIP HHEE information"),
 };
 
 static void smp_cross_call(const struct cpumask *target, unsigned int ipinr)
@@ -887,6 +906,46 @@ void handle_IPI(int ipinr, struct pt_regs *regs)
 		WARN_ONCE(!acpi_parking_protocol_valid(cpu),
 			  "CPU%u: Wake-up IPI outside the ACPI parking protocol\n",
 			  cpu);
+		break;
+#endif
+
+#ifdef CONFIG_HISI_FIQ
+	case IPI_MNTN_INFORM:
+		irq_enter();
+		hisi_mntn_inform();
+		irq_exit();
+		break;
+#endif
+
+#ifdef CONFIG_VENDOR_RPMB
+	case IPI_SECURE_RPMB:
+		irq_enter();
+		vendor_rpmb_active();
+		irq_exit();
+		break;
+#endif
+
+#if defined(CONFIG_HISEE) || defined(CONFIG_MSPC)
+	case IPI_HISEE_INFORM:
+		irq_enter();
+		hisee_active();
+		irq_exit();
+		break;
+#endif
+
+#ifdef CONFIG_HIEPS
+	case IPI_HIEPS_INFORM:
+		irq_enter();
+		hieps_active();
+		irq_exit();
+		break;
+#endif
+
+#ifdef CONFIG_HHEE
+	case IPI_HHEE_INFORM:
+		irq_enter();
+		hhee_irq_receive();
+		irq_exit();
 		break;
 #endif
 
