@@ -1279,7 +1279,13 @@ static void usb_gadget_remove_driver(struct usb_udc *udc)
 	kobject_uevent(&udc->dev.kobj, KOBJ_CHANGE);
 
 	usb_gadget_disconnect(udc->gadget);
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+	udc->gadget->is_removing_driver = 1;
+#endif
 	udc->driver->disconnect(udc->gadget);
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+	udc->gadget->is_removing_driver = 0;
+#endif
 	udc->driver->unbind(udc->gadget);
 	usb_gadget_udc_stop(udc);
 
@@ -1344,6 +1350,9 @@ static int udc_bind_to_driver(struct usb_udc *udc, struct usb_gadget_driver *dri
 		driver->unbind(udc->gadget);
 		goto err1;
 	}
+#ifdef CONFIG_CHIP_USB_CONFIGFS
+	udc->gadget->is_removing_driver = 0;
+#endif
 	usb_udc_connect_control(udc);
 
 	kobject_uevent(&udc->dev.kobj, KOBJ_CHANGE);
