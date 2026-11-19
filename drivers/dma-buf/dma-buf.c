@@ -35,6 +35,7 @@
 #include <linux/reservation.h>
 #include <linux/mm.h>
 #include <linux/mount.h>
+#include <linux/hisi-iommu.h>
 
 #include <uapi/linux/dma-buf.h>
 #include <uapi/linux/magic.h>
@@ -80,6 +81,8 @@ static void dma_buf_release(struct dentry *dentry)
 	 * dma-buf while still having pending operation to the buffer.
 	 */
 	BUG_ON(dmabuf->cb_shared.active || dmabuf->cb_excl.active);
+
+	dmabuf_release_iommu(dmabuf);
 
 	dmabuf->ops->release(dmabuf);
 
