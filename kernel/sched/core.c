@@ -1018,6 +1018,8 @@ static int migration_cpu_stop(void *data)
 	struct task_struct *p = arg->task;
 	struct rq *rq = this_rq();
 	struct rq_flags rf;
+	int src_cpu = cpu_of(rq);
+	bool moved = false;
 
 	/*
 	 * The original target CPU might have gone down and we might
@@ -1039,15 +1041,21 @@ static int migration_cpu_stop(void *data)
 	 * we're holding p->pi_lock.
 	 */
 	if (task_rq(p) == rq) {
-		if (task_on_rq_queued(p))
+		if (task_on_rq_queued(p)) {
 			rq = __migrate_task(rq, &rf, p, arg->dest_cpu);
-		else
+			moved = true;
+		} else
 			p->wake_cpu = arg->dest_cpu;
 	}
 	rq_unlock(rq, &rf);
 	raw_spin_unlock(&p->pi_lock);
 
 	local_irq_enable();
+
+	if (moved) {
+		sugov_check_freq_update(arg->dest_cpu);
+		sugov_check_freq_update(src_cpu);
+	}
 	return 0;
 }
 
@@ -2035,6 +2043,7 @@ try_to_wake_up(struct task_struct *p, unsigned int state, int wake_flags,
 {
 	unsigned long flags;
 	int cpu, success = 0;
+	int src_cpu = -1;
 
 	/*
 	 * If we are going to wake up a thread waiting for CONDITION we
@@ -2121,6 +2130,7 @@ try_to_wake_up(struct task_struct *p, unsigned int state, int wake_flags,
 
 	cpu = select_task_rq(p, p->wake_cpu, SD_BALANCE_WAKE, wake_flags,
 			     sibling_count_hint);
+	src_cpu = task_cpu(p);
 	if (task_cpu(p) != cpu) {
 		wake_flags |= WF_MIGRATED;
 		psi_ttwu_dequeue(p);
@@ -2141,6 +2151,12 @@ stat:
 	ttwu_stat(p, cpu, wake_flags);
 out:
 	raw_spin_unlock_irqrestore(&p->pi_lock, flags);
+
+	if (success) {
+		sugov_check_freq_update(cpu);
+		if (src_cpu != -1 && src_cpu != cpu)
+			sugov_check_freq_update(src_cpu);
+	}
 
 	return success;
 }
@@ -2508,6 +2524,18 @@ unsigned long to_ratio(u64 period, u64 runtime)
 	return div64_u64(runtime << BW_SHIFT, period);
 }
 
+void sched_exit(struct task_struct *p)
+{
+#ifdef CONFIG_SCHED_WALT
+	struct rq_flags rf;
+	struct rq *rq;
+
+	rq = task_rq_lock(p, &rf);
+	top_task_exit(p, rq);
+	task_rq_unlock(rq, p, &rf);
+#endif
+}
+
 /*
  * wake_up_new_task - wake up a newly created task for the first time.
  *
@@ -2521,8 +2549,6 @@ void wake_up_new_task(struct task_struct *p)
 	struct rq *rq;
 
 	raw_spin_lock_irqsave(&p->pi_lock, rf.flags);
-
-	walt_init_new_task_load(p);
 
 	p->state = TASK_RUNNING;
 #ifdef CONFIG_SMP
@@ -3116,6 +3142,8 @@ void scheduler_tick(void)
 	trigger_load_balance(rq);
 #endif
 	rq_last_tick_reset(rq);
+
+	sugov_check_freq_update(cpu);
 }
 
 #ifdef CONFIG_NO_HZ_FULL
@@ -3428,13 +3456,15 @@ static void __sched notrace __schedule(bool preempt)
 	}
 
 	next = pick_next_task(rq, prev, &rf);
-	wallclock = walt_ktime_clock();
-	walt_update_task_ravg(prev, rq, PUT_PREV_TASK, wallclock, 0);
-	walt_update_task_ravg(next, rq, PICK_NEXT_TASK, wallclock, 0);
 	clear_tsk_need_resched(prev);
 	clear_preempt_need_resched();
 
+	wallclock = walt_ktime_clock();
 	if (likely(prev != next)) {
+		walt_update_task_ravg(prev, rq, PUT_PREV_TASK, wallclock, 0);
+		walt_update_task_ravg(next, rq, PICK_NEXT_TASK, wallclock, 0);
+		sugov_check_freq_update(cpu);
+
 #ifdef CONFIG_SCHED_WALT
 		if (!prev->on_rq)
 			prev->last_sleep_ts = wallclock;
@@ -3463,6 +3493,8 @@ static void __sched notrace __schedule(bool preempt)
 		/* Also unlocks the rq: */
 		rq = context_switch(rq, prev, next, &rf);
 	} else {
+		walt_update_task_ravg(prev, rq, TASK_UPDATE, wallclock, 0);
+		sugov_check_freq_update(cpu);
 		rq->clock_update_flags &= ~(RQCF_ACT_SKIP|RQCF_REQ_SKIP);
 		rq_unlock_irq(rq, &rf);
 	}
@@ -5645,6 +5677,7 @@ static void migrate_tasks(struct rq *dead_rq, struct rq_flags *rf)
 		if (rq != dead_rq) {
 			rq_unlock(rq, rf);
 			rq = dead_rq;
+			sugov_check_freq_update(dest_cpu);
 			*rf = orf;
 			rq_relock(rq, rf);
 		}
@@ -5817,6 +5850,11 @@ int sched_cpu_deactivate(unsigned int cpu)
 static void sched_rq_cpu_starting(unsigned int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
+	struct rq_flags rf;
+
+	rq_lock_irqsave(rq, &rf);
+	walt_set_window_start(rq, &rf);
+	rq_unlock_irqrestore(rq, &rf);
 
 	rq->calc_load_update = calc_load_update;
 	update_max_interval();
@@ -5865,6 +5903,7 @@ void __init sched_init_smp(void)
 	alloc_cpumask_var(&non_isolated_cpus, GFP_KERNEL);
 
 	sched_init_numa();
+	update_cluster_topology();
 
 	/*
 	 * There's no userspace yet to cause hotplug operations; hence all the
@@ -5936,6 +5975,10 @@ void __init sched_init(void)
 
 	sched_clock_init();
 	wait_bit_init();
+
+#ifdef CONFIG_SCHED_WALT
+	init_clusters();
+#endif
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	alloc_size += 2 * nr_cpu_ids * sizeof(void **);
@@ -6052,10 +6095,29 @@ void __init sched_init(void)
 		rq->idle_stamp = 0;
 		rq->avg_idle = 2*sysctl_sched_migration_cost;
 		rq->max_idle_balance_cost = sysctl_sched_migration_cost;
+#ifdef CONFIG_HISI_CPUFREQ
+		rwlock_init(&per_cpu(update_util_data_lock, i));
+#endif
 #ifdef CONFIG_SCHED_WALT
+		rq->cluster = &init_cluster;
+		cpumask_set_cpu(i, &rq->freq_domain_cpumask);
+		raw_spin_lock_init(&rq->walt_update_lock);
 		rq->cur_irqload = 0;
 		rq->avg_irqload = 0;
 		rq->irqload_ts = 0;
+		rq->curr_table = 0;
+
+		for (j = 0; j < NUM_TRACKED_WINDOWS; j++) {
+			rq->top_task_index[j] = ZERO_LOAD_INDEX;
+			rq->top_tasks[j] = kcalloc(NUM_LOAD_INDICES,
+						   sizeof(struct top_task_entry),
+						   GFP_NOWAIT);
+			BUG_ON(!rq->top_tasks[j]);
+		}
+
+		rq->top_task_hist_size = DEFAULT_TOP_TASK_HIST_SIZE;
+		rq->top_task_stats_policy = DEFAULT_TOP_TASK_STATS_POLICY;
+		rq->top_task_stats_empty_window = DEFAULT_TOP_TASK_STATS_EMPTY_WINDOW;
 #endif
 
 		INIT_LIST_HEAD(&rq->cfs_tasks);

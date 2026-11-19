@@ -741,8 +741,8 @@ struct cfs_rq *__trace_sched_group_cfs_rq(struct sched_entity *se)
 #ifdef CONFIG_SCHED_WALT
 extern unsigned int sysctl_sched_use_walt_cpu_util;
 extern unsigned int sysctl_sched_use_walt_task_util;
-extern unsigned int walt_ravg_window;
-extern bool walt_disabled;
+extern const unsigned int walt_ravg_window;
+extern const bool walt_disabled;
 
 #define walt_util(util_var, demand_sum) {\
 	u64 sum = demand_sum << SCHED_CAPACITY_SHIFT;\
@@ -1307,6 +1307,57 @@ TRACE_EVENT(walt_migration_update_sum,
 	TP_printk("cpu=%d curr_runnable_sum=%llu prev_runnable_sum=%llu nt_curr_runnable_sum=%lld nt_prev_runnable_sum=%lld pid=%d",
 		  __entry->cpu, __entry->cs, __entry->ps,
 		  __entry->nt_cs, __entry->nt_ps, __entry->pid)
+);
+
+TRACE_EVENT(walt_window_rollover,
+
+	TP_PROTO(int cpu),
+
+	TP_ARGS(cpu),
+
+	TP_STRUCT__entry(
+		__field(	int,	cpu	)
+	),
+
+	TP_fast_assign(
+		__entry->cpu	= cpu;
+	),
+
+	TP_printk("cpu=%d", __entry->cpu)
+);
+
+TRACE_EVENT(walt_update_top_task,
+
+	TP_PROTO(struct rq *rq, struct task_struct *p),
+
+	TP_ARGS(rq, p),
+
+	TP_STRUCT__entry(
+		__array(	char,	comm,   TASK_COMM_LEN	)
+		__field(	pid_t,	pid			)
+		__field(	 int,	curr_load		)
+		__field(	 int,	prev_load		)
+		__field(	 int,	curr_top		)
+		__field(	 int,	prev_top		)
+		__field(	 int,	cpu			)
+	),
+
+	TP_fast_assign(
+		memcpy(__entry->comm, p->comm, TASK_COMM_LEN);
+		__entry->pid            = p->pid;
+		__entry->curr_load      = p->ravg.curr_load;
+		__entry->prev_load      = p->ravg.prev_load;
+		__entry->curr_top       = rq->top_task_index[rq->curr_table];
+		__entry->prev_top       = rq->top_task_index[1 - rq->curr_table];
+		__entry->cpu            = rq->cpu;
+	),
+
+	TP_printk("cpu=%d pid=%d comm=%s curr_load=%d prev_load=%d curr_top=%d prev_top=%d",
+		__entry->cpu, __entry->pid, __entry->comm,
+		__entry->curr_load,
+		__entry->prev_load,
+		__entry->curr_top,
+		__entry->prev_top)
 );
 #endif /* CONFIG_SCHED_WALT */
 #endif /* CONFIG_SMP */

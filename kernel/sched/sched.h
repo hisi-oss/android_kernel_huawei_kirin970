@@ -420,6 +420,35 @@ struct cfs_bandwidth { };
 
 #endif	/* CONFIG_CGROUP_SCHED */
 
+#ifdef CONFIG_SCHED_WALT
+#define NUM_TRACKED_WINDOWS	2
+#define NUM_LOAD_INDICES	64
+#define SCHED_LOAD_GRANULE (walt_ravg_window / NUM_LOAD_INDICES)
+#define ZERO_LOAD_INDEX (NUM_LOAD_INDICES - 1)
+
+unsigned long top_task_util(struct rq *rq);
+void top_task_exit(struct task_struct *p, struct rq *rq);
+
+struct top_task_entry {
+	u8 count, preferidle_count;
+};
+
+struct sched_cluster {
+	struct list_head list;
+	struct cpumask cpus;
+	unsigned int cur_freq, max_freq, min_freq;
+	bool freq_init_done;
+};
+
+extern struct sched_cluster init_cluster;
+extern void init_clusters(void);
+extern void update_cluster_topology(void);
+#else
+static inline unsigned long top_task_util(struct rq *rq) { return 0; }
+static inline void top_task_exit(struct task_struct *p, struct rq *rq) {}
+static inline void update_cluster_topology(void) {}
+#endif
+
 /* CFS-related fields in a runqueue */
 struct cfs_rq {
 	struct load_weight load;
@@ -801,6 +830,18 @@ struct rq {
 	u64 avg_irqload;
 	u64 irqload_ts;
 	u64 cum_window_demand;
+
+	struct sched_cluster *cluster;
+	struct cpumask freq_domain_cpumask;
+	unsigned long top_tasks_bitmap[NUM_TRACKED_WINDOWS][BITS_TO_LONGS(NUM_LOAD_INDICES)];
+	struct top_task_entry *top_tasks[NUM_TRACKED_WINDOWS];
+	u8 curr_table;
+	int top_task_index[NUM_TRACKED_WINDOWS];
+
+	unsigned int top_task_hist_size;
+	unsigned int top_task_stats_policy;
+	bool top_task_stats_empty_window;
+	raw_spinlock_t walt_update_lock;
 #endif /* CONFIG_SCHED_WALT */
 
 
@@ -1869,9 +1910,13 @@ static inline unsigned long capacity_orig_of(int cpu)
 	return cpu_rq(cpu)->cpu_capacity_orig;
 }
 
+extern unsigned long capacity_curr_of(int cpu);
+extern unsigned long cpu_util_freq(int cpu);
+
 extern unsigned int sysctl_sched_use_walt_cpu_util;
-extern unsigned int walt_ravg_window;
-extern bool walt_disabled;
+extern unsigned int sysctl_sched_use_walt_cpu_util_freq;
+extern const unsigned int walt_ravg_window;
+extern const bool walt_disabled;
 
 #endif /* CONFIG_SMP */
 
@@ -2171,8 +2216,24 @@ static inline u64 irq_time_read(int cpu)
 }
 #endif /* CONFIG_IRQ_TIME_ACCOUNTING */
 
+#ifdef CONFIG_SCHED_WALT
+extern u64 walt_ktime_clock(void);
+#endif
+
+static inline bool use_pelt_freq(void)
+{
+#ifdef CONFIG_SCHED_WALT
+	return unlikely(!sysctl_sched_use_walt_cpu_util_freq || walt_disabled);
+#else
+	return true;
+#endif
+}
+
 #ifdef CONFIG_CPU_FREQ
 DECLARE_PER_CPU(struct update_util_data *, cpufreq_update_util_data);
+#ifdef CONFIG_HISI_CPUFREQ
+DECLARE_PER_CPU(rwlock_t, update_util_data_lock);
+#endif
 
 /**
  * cpufreq_update_util - Take a note about CPU utilization changes.
@@ -2199,11 +2260,28 @@ DECLARE_PER_CPU(struct update_util_data *, cpufreq_update_util_data);
 static inline void cpufreq_update_util(struct rq *rq, unsigned int flags)
 {
 	struct update_util_data *data;
+#ifdef CONFIG_HISI_CPUFREQ
+#ifdef CONFIG_SCHED_WALT
+	u64 clock = use_pelt_freq() ? rq_clock(rq) : walt_ktime_clock();
+#else
+	u64 clock = rq_clock(rq);
+#endif
+	rwlock_t *lock = &per_cpu(update_util_data_lock, cpu_of(rq));
 
+	if (!read_trylock(lock))
+		return;
+
+	data = per_cpu(cpufreq_update_util_data, cpu_of(rq));
+	if (data)
+		data->func(data, clock, flags);
+
+	read_unlock(lock);
+#else
 	data = rcu_dereference_sched(*per_cpu_ptr(&cpufreq_update_util_data,
 						  cpu_of(rq)));
 	if (data)
 		data->func(data, rq_clock(rq), flags);
+#endif
 }
 #else
 static inline void cpufreq_update_util(struct rq *rq, unsigned int flags) {}
@@ -2218,7 +2296,46 @@ walt_task_in_cum_window_demand(struct rq *rq, struct task_struct *p)
 	       (p->on_rq || p->last_sleep_ts >= rq->window_start);
 }
 
+static inline int same_freq_domain(int src_cpu, int dst_cpu)
+{
+	struct rq *rq = cpu_rq(src_cpu);
+
+	if (src_cpu == dst_cpu)
+		return 1;
+
+	return cpumask_test_cpu(dst_cpu, &rq->freq_domain_cpumask);
+}
+
 #endif /* CONFIG_SCHED_WALT */
+
+/* bits in struct sugov_cpu flags field */
+enum {
+	WALT_WINDOW_ROLLOVER            = (1 << 0),
+	INTER_CLUSTER_MIGRATION_SRC     = (1 << 1),
+	INTER_CLUSTER_MIGRATION_DST     = (1 << 2),
+	ADD_TOP_TASK                    = (1 << 3),
+	ADD_ED_TASK                     = (1 << 4),
+	CLEAR_ED_TASK                   = (1 << 5),
+	POLICY_MIN_RESTORE              = (1 << 6),
+	FORCE_UPDATE                    = (1 << 7),
+	PRED_LOAD_CHANGE                = (1 << 8),
+	PRED_LOAD_WINDOW_ROLLOVER       = (1 << 9),
+	PRED_LOAD_ENQUEUE               = (1 << 10),
+	SET_MIN_UTIL                    = (1 << 11),
+	ENQUEUE_MIN_UTIL                = (1 << 12),
+	FRAME_UPDATE                    = (1 << 13),
+};
+
+#ifdef CONFIG_CPU_FREQ_GOV_SCHEDUTIL
+extern unsigned int sched_io_is_busy;
+extern void sugov_mark_util_change(int cpu, unsigned int flags);
+extern void sugov_check_freq_update(int cpu);
+extern unsigned long boosted_freq_policy_util(int cpu);
+extern bool sugov_iowait_boost_pending(int cpu);
+#else
+static inline void sugov_mark_util_change(int cpu, unsigned int flags) {}
+static inline void sugov_check_freq_update(int cpu) {}
+#endif
 
 #ifdef arch_scale_freq_capacity
 #ifndef arch_scale_freq_invariant

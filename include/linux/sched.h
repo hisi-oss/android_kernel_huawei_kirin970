@@ -521,8 +521,14 @@ struct ravg {
 	u64 mark_start;
 	u32 sum, demand;
 	u32 sum_history[RAVG_HIST_SIZE_MAX];
+	u32 curr_window_cpu[NR_CPUS];
+	u32 prev_window_cpu[NR_CPUS];
 	u32 curr_window, prev_window;
 	u16 active_windows;
+	cpumask_t prev_cpus, curr_cpus;
+	u32 load_sum, load_avg;
+	u32 load_sum_history[RAVG_HIST_SIZE_MAX];
+	u32 prev_load, curr_load;
 };
 #endif
 

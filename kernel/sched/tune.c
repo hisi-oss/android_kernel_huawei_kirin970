@@ -35,6 +35,11 @@ struct schedtune {
 	/* Hint to bias scheduling of tasks on that SchedTune CGroup
 	 * towards idle CPUs */
 	int prefer_idle;
+
+#ifdef CONFIG_SCHED_WALT
+	/* Hint to account top task */
+	int top_task;
+#endif
 };
 
 static inline struct schedtune *css_st(struct cgroup_subsys_state *css)
@@ -65,6 +70,9 @@ static struct schedtune
 root_schedtune = {
 	.boost	= 0,
 	.prefer_idle = 0,
+#ifdef CONFIG_SCHED_WALT
+	.top_task = 0,
+#endif
 };
 
 /*
@@ -442,6 +450,43 @@ int schedtune_prefer_idle(struct task_struct *p)
 	return prefer_idle;
 }
 
+#ifdef CONFIG_SCHED_WALT
+int schedtune_top_task(struct task_struct *p)
+{
+	struct schedtune *st;
+	int top_task;
+
+	if (unlikely(!schedtune_initialized))
+		return 0;
+
+	rcu_read_lock();
+	st = task_schedtune(p);
+	top_task = st->top_task;
+	rcu_read_unlock();
+
+	return top_task;
+}
+
+static u64
+top_task_read(struct cgroup_subsys_state *css, struct cftype *cft)
+{
+	struct schedtune *st = css_st(css);
+
+	return st->top_task;
+}
+
+static int
+top_task_write(struct cgroup_subsys_state *css, struct cftype *cft,
+	       u64 top_task)
+{
+	struct schedtune *st = css_st(css);
+
+	st->top_task = top_task;
+
+	return 0;
+}
+#endif
+
 static u64
 prefer_idle_read(struct cgroup_subsys_state *css, struct cftype *cft)
 {
@@ -496,6 +541,13 @@ static struct cftype files[] = {
 		.read_u64 = prefer_idle_read,
 		.write_u64 = prefer_idle_write,
 	},
+#ifdef CONFIG_SCHED_WALT
+	{
+		.name = "top_task",
+		.read_u64 = top_task_read,
+		.write_u64 = top_task_write,
+	},
+#endif
 	{ }	/* terminate */
 };
 
