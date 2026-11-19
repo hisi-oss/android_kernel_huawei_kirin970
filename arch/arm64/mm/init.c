@@ -216,6 +216,16 @@ static void __init reserve_elfcorehdr(void)
 {
 }
 #endif /* CONFIG_CRASH_DUMP */
+
+static bool dma_zone_only __initdata;
+
+static int __init early_dma_zone_only(char *arg)
+{
+	dma_zone_only = arg && !strcmp(arg, "true");
+	return 0;
+}
+early_param("dma_zone_only", early_dma_zone_only);
+
 /*
  * Return the maximum physical address for ZONE_DMA (DMA_BIT_MASK(32)). It
  * currently assumes that for memory starting above 4G, 32-bit devices will
@@ -224,6 +234,9 @@ static void __init reserve_elfcorehdr(void)
 static phys_addr_t __init max_zone_dma_phys(void)
 {
 	phys_addr_t offset = memblock_start_of_DRAM() & GENMASK_ULL(63, 32);
+
+	if (dma_zone_only)
+		return memblock_end_of_DRAM();
 	return min(offset + (1ULL << 32), memblock_end_of_DRAM());
 }
 
