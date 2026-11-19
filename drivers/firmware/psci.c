@@ -652,6 +652,10 @@ static int __init psci_0_1_init(struct device_node *np)
 
 	pr_info("Using PSCI v0.1 Function IDs from DT\n");
 
+#ifdef CONFIG_ARCH_HISI
+	psci_ops.smccc_version = SMCCC_VERSION_1_1;
+#endif
+
 	if (!of_property_read_u32(np, "cpu_suspend", &id)) {
 		psci_function_id[PSCI_FN_CPU_SUSPEND] = id;
 		psci_ops.cpu_suspend = psci_cpu_suspend;
