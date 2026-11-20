@@ -11540,6 +11540,7 @@
 
 			fstab {
 				compatible = "android,fstab";
+				status = "disabled";
 
 				system_ext4 {
 					mnt_point = "/system";
