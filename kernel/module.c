@@ -64,6 +64,7 @@
 #include <linux/bsearch.h>
 #include <linux/dynamic_debug.h>
 #include <linux/audit.h>
+#include <linux/hisi/hkip_hhee.h>
 #include <uapi/linux/module.h>
 #include "module-internal.h"
 
@@ -1982,6 +1983,12 @@ void module_disable_ro(const struct module *mod)
 	frob_rodata(&mod->init_layout, set_memory_rw);
 }
 
+static void hhee_lkm_update_layout(const struct module_layout *layout)
+{
+	if (layout->base && layout->text_size)
+		hhee_lkm_update(layout->base, layout->text_size);
+}
+
 void module_enable_ro(const struct module *mod, bool after_init)
 {
 	if (!rodata_enabled)
@@ -1994,6 +2001,11 @@ void module_enable_ro(const struct module *mod, bool after_init)
 
 	if (after_init)
 		frob_ro_after_init(&mod->core_layout, set_memory_ro);
+
+	if (!after_init) {
+		hhee_lkm_update_layout(&mod->init_layout);
+		hhee_lkm_update_layout(&mod->core_layout);
+	}
 }
 
 static void module_enable_nx(const struct module *mod)
