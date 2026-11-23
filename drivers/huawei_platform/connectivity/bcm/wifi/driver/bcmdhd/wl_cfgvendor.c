@@ -2708,6 +2708,13 @@ static int wl_cfgvendor_dbg_reset_logging(struct wiphy *wiphy,
 	return ret;
 }
 
+/* Ring data is delivered as vendor events, so the HAL socket pid is unused */
+static int wl_cfgvendor_dbg_set_hal_pid(struct wiphy *wiphy,
+	struct wireless_dev *wdev, const void  *data, int len)
+{
+	return BCME_OK;
+}
+
 static int wl_cfgvendor_dbg_trigger_mem_dump(struct wiphy *wiphy,
 	struct wireless_dev *wdev, const void  *data, int len)
 {
@@ -3556,6 +3563,14 @@ static const struct wiphy_vendor_command wl_vendor_cmds [] = {
 		},
 		.flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
 		.doit = wl_cfgvendor_dbg_get_feature
+	},
+	{
+		{
+			.vendor_id = OUI_GOOGLE,
+			.subcmd = DEBUG_SET_HAL_PID
+		},
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = wl_cfgvendor_dbg_set_hal_pid
 	},
 #ifdef KEEP_ALIVE
 	{
