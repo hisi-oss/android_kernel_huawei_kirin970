@@ -22,6 +22,8 @@
 #define MAX_BUFFER_SIZE	512
 #define PN547_MAGIC 0xE9
 #define PN547_SET_PWR	_IOW(PN547_MAGIC, 0x01, unsigned int)
+/* Issued by the snxxx NXP HAL, only needed for SN1xx eSE cold reset */
+#define PN547_SET_RESET_READ_PENDING	_IOW(PN547_MAGIC, 0x04, unsigned int)
 #define DEFAULT_NFC_CLK_RATE	(192 * 100000L)
 #define NFC_CLK_PIN     "clk_out0"
 #define NFC_TRY_NUM 3

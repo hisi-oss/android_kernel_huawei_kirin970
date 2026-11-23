@@ -1314,6 +1314,9 @@ static long pn547_dev_ioctl(struct file *filp,
 			return -EINVAL;
 		}
 		break;
+	case PN547_SET_RESET_READ_PENDING:
+		/* PN5xx has no read pending state to track */
+		break;
 	default:
 		hwlog_err("%s bad ioctl %u\n", __func__, cmd);
 		return -EINVAL;
