@@ -686,6 +686,19 @@ static int tee_calc_task_hash(unsigned char *digest, bool cfc_rehash, struct tas
 
         down_read(&mm->mmap_sem);
 	while (start_code < end_code) {
+		struct vm_area_struct *vma = find_vma(mm, start_code);
+
+		/*
+		 * Modern linkers pad segments to 16K; on 4K kernels the padding
+		 * between the read-only and executable segments stays unmapped.
+		 * Holes contain no code, so hash only mapped ranges.
+		 */
+		if (vma && vma->vm_start > start_code &&
+		    vma->vm_start < end_code) {
+			start_code = vma->vm_start;
+			code_size = end_code - start_code;
+			continue;
+		}
 
 		/* Get a handle of the page we want to read */
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0))

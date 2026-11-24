@@ -12497,6 +12497,7 @@
 
 		protect_heap@20 {
 			heap-name = "protect_heap";
+			memory-region = <&{/reserved-memory/iommu_pgtable}>;
 			heap-type = "ion_sec_sg";
 			heap-id = <0x14>;
 			heap-base = <0x00>;

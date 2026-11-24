@@ -123,6 +123,21 @@ int secmem_tee_exec_cmd(TEEC_Session *session,
 	op.params[0].value.b = protect_id;
 
 	switch (cmd) {
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	case ION_SEC_CMD_PGATBLE_INIT:
+		op.paramTypes = TEEC_PARAM_TYPES(
+			TEEC_VALUE_INPUT,
+			TEEC_VALUE_INPUT,
+			TEEC_NONE,
+			TEEC_NONE);
+		if (!mcl->phys_addr)
+			return -EINVAL;
+		op.params[1].value.a =
+			(u32)((struct tz_pageinfo *)mcl->phys_addr)->addr;
+		op.params[1].value.b =
+			((struct tz_pageinfo *)mcl->phys_addr)->nr_pages * PAGE_SIZE;
+		break;
+#endif
 	case ION_SEC_CMD_ALLOC:
 		op.paramTypes = TEEC_PARAM_TYPES(
 			TEEC_VALUE_INPUT,
@@ -220,4 +235,3 @@ void secmem_tee_destroy(TEEC_Context *context, TEEC_Session *session)
 	TEEK_FinalizeContext(context);
 	sec_debug("TA closed !\n");
 }
-

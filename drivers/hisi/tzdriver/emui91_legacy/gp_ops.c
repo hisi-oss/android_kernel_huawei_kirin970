@@ -461,6 +461,8 @@ static int alloc_operation(TC_NS_DEV_File *dev_file,
 					break;
 				}
 
+				/* Hold it until the secure call completes. */
+				local_temp_buffer[i].dma_buf = drm_dma_buf;
 				ret = ion_secmem_get_phys(drm_dma_buf, &drm_ion_phys, &drm_ion_size);
 				if (ret)
 				{
@@ -689,6 +691,12 @@ static int free_operation(const TC_NS_ClientContext *client_context,
 
 	for (i = 0; i < 4; i++) {
 		param_type = TEEC_PARAM_TYPE_GET(client_context->paramTypes, i);
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0))
+		if (local_temp_buffer[i].dma_buf) {
+			dma_buf_put(local_temp_buffer[i].dma_buf);
+			local_temp_buffer[i].dma_buf = NULL;
+		}
+#endif
 		if ((TEEC_MEMREF_TEMP_INPUT == param_type) ||
 		    (TEEC_MEMREF_TEMP_OUTPUT == param_type) ||
 		    (TEEC_MEMREF_TEMP_INOUT == param_type)) {
@@ -1038,7 +1046,7 @@ int tc_client_call(TC_NS_ClientContext *client_context,
 	TC_NS_Session *session = NULL;
 	TC_NS_Service *service = NULL;
 	struct TC_wait_data *wq = NULL;
-	TC_NS_Temp_Buf local_temp_buffer[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0} };
+	TC_NS_Temp_Buf local_temp_buffer[4] = {{0}};
 	bool global = flags & TC_CALL_GLOBAL;
 	uint32_t uid = 0;
 	int needchecklogin = 0;
@@ -1473,4 +1481,3 @@ static int encrypt_login_info(uint8_t flags, uint32_t cmd_id, int32_t index,
 
 	return do_encryption(buffer, total_size, payload_size);
 }
-
