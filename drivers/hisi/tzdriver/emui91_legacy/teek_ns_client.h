@@ -129,6 +129,7 @@ typedef struct tag_TC_NS_Operation {
 typedef struct tag_TC_NS_Temp_Buf {
 	void *temp_buffer;
 	unsigned int size;
+	struct dma_buf *dma_buf;
 } TC_NS_Temp_Buf;
 
 typedef struct  tag_TC_NS_SMC_CMD {

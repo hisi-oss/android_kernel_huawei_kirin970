@@ -13,6 +13,8 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 
+#include <linux/hisi/hisi_ion.h>
+
 #include "hisi_dss_iommu.h"
 #include "hisi_fb.h"
 
@@ -290,11 +292,32 @@ void hisi_dss_free_cmdlist_buffer(struct dpu_fb_data_type *dpufd)
 	}
 }
 
+static int hisi_dss_map_secure_iova(iova_info_t *map_data)
+{
+	struct dma_buf *buf = hisi_dss_get_dmabuf(map_data->share_fd);
+	u64 iova = 0;
+	int ret;
+
+	if (!buf)
+		return -EINVAL;
+	if (map_data->size > buf->size) {
+		hisi_dss_put_dmabuf(buf);
+		return -EINVAL;
+	}
+	ret = secsg_map_drm_iova(buf, &iova);
+	hisi_dss_put_dmabuf(buf);
+	if (ret)
+		return ret;
+	map_data->iova = iova;
+	return 0;
+}
+
 int hisi_dss_buffer_map_iova(struct fb_info *info, void __user *arg)
 {
 	struct dss_iova_info *node = NULL;
 	struct dss_mm_info *mm_list = &g_mm_list;
 	iova_info_t map_data;
+	int ret;
 
 	if (!arg) {
 		DPU_FB_ERR("arg is NULL\n");
@@ -309,6 +332,24 @@ int hisi_dss_buffer_map_iova(struct fb_info *info, void __user *arg)
 	if (copy_from_user(&map_data, (void __user *)arg, sizeof(map_data))) {
 		DPU_FB_ERR("copy_from_user failed\n");
 		goto error;
+	}
+
+	/*
+	 * Secure DRM buffers get their address in the secure SMMU from the
+	 * secmem TA; it stays valid until the buffer is freed, so no map list
+	 * entry (and no dma-buf reference) is kept for them.
+	 */
+	ret = hisi_dss_map_secure_iova(&map_data);
+	if (!ret) {
+		kfree(node);
+		if (copy_to_user((void __user *)arg, &map_data, sizeof(map_data)))
+			return -EFAULT;
+		return 0;
+	}
+	/* Only non-DRM buffers may use the normal-world mapping path. */
+	if (ret != -ENODEV) {
+		kfree(node);
+		return ret;
 	}
 
 	node->iova_info.share_fd = map_data.share_fd;
@@ -384,4 +425,3 @@ int hisi_dss_buffer_unmap_iova(struct fb_info *info, const void __user *arg)
 }
 
 #pragma GCC diagnostic pop
-

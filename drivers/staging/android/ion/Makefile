@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0
+ifeq ($(CONFIG_TZDRIVER_EMUI91_LEGACY),y)
+ccflags-y +=	-I$(srctree)/drivers/hisi/tzdriver/emui91_legacy
+else
 ccflags-y +=	-Idrivers/hisi/tzdriver
+endif
 obj-$(CONFIG_ION) +=	ion.o ion-ioctl.o ion_heap.o
 obj-$(CONFIG_ION_SYSTEM_HEAP) += ion_system_heap.o ion_page_pool.o
 obj-$(CONFIG_ION_CARVEOUT_HEAP) += ion_carveout_heap.o

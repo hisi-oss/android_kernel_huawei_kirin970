@@ -92,6 +92,10 @@ struct ion_buffer {
 #if defined(CONFIG_ION_HISI_SECSG) || defined(CONFIG_ION_HISI_DMA_POOL)
 	unsigned int id;
 #endif
+#if defined(CONFIG_ION_HISI_SECSG) && defined(CONFIG_TZDRIVER_EMUI91_LEGACY)
+	/* secure SMMU address of a DRM buffer, mapped by the secmem TA */
+	unsigned int sec_iova;
+#endif
 
 #ifdef CONFIG_HISI_LB
 	unsigned int plc_id;

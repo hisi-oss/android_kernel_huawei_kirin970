@@ -1,6 +1,12 @@
 /include/ "../kirin970-common.dtsi"
 
 / {
+	hisi,ion {
+		protect_heap@20 {
+			memory-region = <&{/reserved-memory/iommu_pgtable}>;
+		};
+	};
+
 	reserved-memory {
 		fastboot-cma-mem {
 			phandle = <0x1a8>;

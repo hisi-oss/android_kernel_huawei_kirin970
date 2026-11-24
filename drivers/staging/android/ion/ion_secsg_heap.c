@@ -26,6 +26,7 @@
 #include <linux/swap.h>
 #include <linux/vmalloc.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/platform_device.h>
 #include <linux/scatterlist.h>
 #include <linux/sizes.h>
@@ -68,6 +69,11 @@ struct ion_secsg_heap {
 	unsigned long *sec_map;
 	unsigned long *guard_map;
 	u8 edges_pinned;
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	phys_addr_t pgtable_phys;
+	size_t pgtable_size;
+	bool iova_init;
+#endif
 };
 
 #ifdef CONFIG_HISI_ION_SECSG_DEBUG
@@ -694,6 +700,78 @@ free_table:
 	return -ENOMEM;
 }
 
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+static void secsg_unmap_drm_iova(struct ion_secsg_heap *secsg_heap,
+				 struct ion_buffer *buffer)
+{
+	struct mem_chunk_list mcl = {
+		.protect_id = SEC_TASK_DRM,
+		.buff_id = buffer->id,
+	};
+
+	if (!buffer->sec_iova)
+		return;
+	if (secmem_tee_exec_cmd(secsg_heap->session, &mcl,
+				ION_SEC_CMD_UNMAP_IOMMU))
+		pr_err("%s: unmap iova 0x%x failed\n", __func__,
+		       buffer->sec_iova);
+	buffer->sec_iova = 0;
+}
+
+/*
+ * EMUI9 secure OS: DRM buffers are mapped into the secure display SMMU by
+ * the secmem TA (ION_SEC_CMD_MAP_IOMMU), as EMUI9 secsg_map_iommu() did.
+ * The mapping lives as long as the buffer and is removed on free.
+ * Returns -ENODEV for buffers that are not secure DRM buffers.
+ */
+int secsg_map_drm_iova(struct dma_buf *dmabuf, u64 *iova)
+{
+	struct ion_buffer *buffer;
+	struct ion_secsg_heap *secsg_heap;
+	struct mem_chunk_list mcl = { .protect_id = SEC_TASK_DRM };
+	int ret = 0;
+
+	if (IS_ERR_OR_NULL(dmabuf) || !iova || !is_ion_dma_buf(dmabuf))
+		return -ENODEV;
+	buffer = dmabuf->priv;
+	if (!buffer || !buffer->heap ||
+	    buffer->heap->type != ION_HEAP_TYPE_SECSG)
+		return -ENODEV;
+	secsg_heap = container_of(buffer->heap, struct ion_secsg_heap, heap);
+	if (secsg_heap->heap_attr != SEC_DRM_TEE ||
+	    !__secsg_type_filer(secsg_heap->heap_attr, buffer->flags) ||
+	    !buffer->id)
+		return -ENODEV;
+
+	mutex_lock(&secsg_heap->mutex);
+	if (!buffer->sec_iova) {
+		if (!secsg_heap->ta_init || !secsg_heap->iova_init) {
+			ret = -EINVAL;
+			goto out;
+		}
+		mcl.buff_id = buffer->id;
+		mcl.size = (u32)buffer->size;
+		if (mcl.size != buffer->size) {
+			ret = -EINVAL;
+			goto out;
+		}
+		ret = secmem_tee_exec_cmd(secsg_heap->session, &mcl,
+					  ION_SEC_CMD_MAP_IOMMU);
+		if (ret || !mcl.va) {
+			pr_err("%s: map buffer 0x%x failed: %d\n", __func__,
+			       buffer->id, ret);
+			ret = -EINVAL;
+			goto out;
+		}
+		buffer->sec_iova = mcl.va;
+	}
+	*iova = buffer->sec_iova;
+out:
+	mutex_unlock(&secsg_heap->mutex);
+	return ret;
+}
+#endif
+
 static void __secsg_free_scatter(struct ion_secsg_heap *secsg_heap,
 				 struct ion_buffer *buffer)
 {
@@ -702,6 +780,9 @@ static void __secsg_free_scatter(struct ion_secsg_heap *secsg_heap,
 	int ret;
 	u32 i;
 
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	secsg_unmap_drm_iova(secsg_heap, buffer);
+#endif
 	if (__secsg_type_filer(secsg_heap->heap_attr, buffer->flags)) {
 		ret = change_scatter_prop(secsg_heap, buffer, ION_SEC_CMD_FREE);
 		if (ret) {
@@ -796,6 +877,35 @@ static int __secsg_heap_input_check(struct ion_secsg_heap *secsg_heap,
 	return 0;
 }
 
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+static int secsg_emui91_pgtable_init(struct ion_secsg_heap *heap)
+{
+	struct tz_pageinfo pageinfo = {
+		.addr = heap->pgtable_phys,
+		.nr_pages = heap->pgtable_size / PAGE_SIZE,
+	};
+	struct mem_chunk_list mcl = {
+		.protect_id = SEC_TASK_DRM,
+		.phys_addr = &pageinfo,
+	};
+	int ret;
+
+	if (heap->heap_attr != SEC_DRM_TEE || heap->iova_init)
+		return 0;
+	if (!heap->pgtable_phys || !heap->pgtable_size)
+		return -EINVAL;
+
+	ret = secmem_tee_exec_cmd(heap->session, &mcl,
+				 ION_SEC_CMD_PGATBLE_INIT);
+	if (ret) {
+		pr_err("EMUI9 secure SMMU initialization failed: %d\n", ret);
+		return ret;
+	}
+	heap->iova_init = true;
+	return 0;
+}
+#endif
+
 static int ion_secsg_heap_allocate(struct ion_heap *heap,
 				   struct ion_buffer *buffer,
 				   unsigned long size,
@@ -829,6 +939,11 @@ static int ion_secsg_heap_allocate(struct ion_heap *heap,
 		}
 		secsg_heap->ta_init = 1;
 	}
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	ret = secsg_emui91_pgtable_init(secsg_heap);
+	if (ret)
+		goto out;
+#endif
 	_time1 = ktime_get();
 	if (__secsg_alloc_scatter(secsg_heap, buffer, size)) {
 		ret = -ENOMEM;
@@ -957,6 +1072,33 @@ static int __secsg_parse_dt(struct device *dev,
 	}
 
 	secsg_heap->heap_attr = heap_attr;
+
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+	if (heap_attr == SEC_DRM_TEE) {
+		struct device_node *region;
+		struct resource resource;
+
+		region = of_parse_phandle(nd, "memory-region", 0);
+		if (!region) {
+			pr_err("EMUI9 DRM heap needs a secure SMMU memory-region\n");
+			ret = -EINVAL;
+			goto out;
+		}
+		ret = of_address_to_resource(region, 0, &resource);
+		of_node_put(region);
+		if (ret)
+			goto out;
+		if (!resource_size(&resource) ||
+		    resource.end > U32_MAX ||
+		    !IS_ALIGNED(resource.start, PAGE_SIZE) ||
+		    !IS_ALIGNED(resource_size(&resource), PAGE_SIZE)) {
+			ret = -EINVAL;
+			goto out;
+		}
+		secsg_heap->pgtable_phys = resource.start;
+		secsg_heap->pgtable_size = resource_size(&resource);
+	}
+#endif
 
 	ret = of_property_read_u64(nd, "per-alloc-size", &per_alloc_sz);
 	if (ret < 0) {

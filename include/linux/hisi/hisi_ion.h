@@ -240,7 +240,20 @@ int mm_ion_cache_operate(int fd, unsigned long uaddr,
 struct cma *get_sec_cma(void);
 int secmem_get_buffer(int fd, struct sg_table **table, u64 *id,
 		      enum SEC_SVC *type);
+#ifdef CONFIG_TZDRIVER_EMUI91_LEGACY
+int secsg_map_drm_iova(struct dma_buf *dmabuf, u64 *iova);
 #else
+static inline int secsg_map_drm_iova(struct dma_buf *dmabuf, u64 *iova)
+{
+	return -ENODEV;
+}
+#endif
+#else
+static inline int secsg_map_drm_iova(struct dma_buf *dmabuf, u64 *iova)
+{
+	return -ENODEV;
+}
+
 static inline struct cma *get_sec_cma(void)
 {
 	return NULL;
