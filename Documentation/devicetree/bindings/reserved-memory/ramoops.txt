@@ -24,6 +24,15 @@ Required properties:
 
 - reg: region of memory that is preserved between reboots
 
+Legacy Huawei binding:
+
+Huawei Kirin970 firmware places the ramoops node outside /reserved-memory
+and uses a memory-region phandle to an existing reserved-memory node instead
+of reg. The record-size, console-size, ftrace-size and pmsg-size properties
+in these firmware DTBs contain two cells (a 64-bit integer). Both this form
+and the standard single-cell sizes are supported, with sizes limited to
+INT_MAX. Prefer the standard binding for new device trees.
+
 
 Optional properties:
 

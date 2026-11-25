@@ -666,8 +666,25 @@ static int ramoops_init_prz(const char *name,
 static int ramoops_parse_dt_size(struct platform_device *pdev,
 				 const char *propname, u32 *value)
 {
+	const struct property *prop;
+	u64 val64;
 	u32 val32 = 0;
 	int ret;
+
+	/* Huawei's memory-region binding encodes sizes as two cells. */
+	prop = of_find_property(pdev->dev.of_node, propname, NULL);
+	if (prop && prop->length == sizeof(val64)) {
+		ret = of_property_read_u64(pdev->dev.of_node, propname, &val64);
+		if (ret)
+			return ret;
+		if (val64 > INT_MAX) {
+			dev_err(&pdev->dev, "%s %llu > INT_MAX\n",
+				propname, (unsigned long long)val64);
+			return -EOVERFLOW;
+		}
+		*value = val64;
+		return 0;
+	}
 
 	ret = of_property_read_u32(pdev->dev.of_node, propname, &val32);
 	if (ret < 0 && ret != -EINVAL) {
@@ -689,6 +706,8 @@ static int ramoops_parse_dt(struct platform_device *pdev,
 			    struct ramoops_platform_data *pdata)
 {
 	struct device_node *of_node = pdev->dev.of_node;
+	struct device_node *mem_region;
+	struct resource region;
 	struct resource *res;
 	u32 value;
 	int ret;
@@ -696,6 +715,22 @@ static int ramoops_parse_dt(struct platform_device *pdev,
 	dev_dbg(&pdev->dev, "using Device Tree\n");
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!res && of_find_property(of_node, "memory-region", NULL)) {
+		/* Keep the standard reg binding, but also accept Huawei DTBs. */
+		mem_region = of_parse_phandle(of_node, "memory-region", 0);
+		if (!mem_region) {
+			dev_err(&pdev->dev, "invalid memory-region phandle\n");
+			return -EINVAL;
+		}
+		ret = of_address_to_resource(mem_region, 0, &region);
+		of_node_put(mem_region);
+		if (ret) {
+			dev_err(&pdev->dev,
+				"failed to translate memory-region: %d\n", ret);
+			return ret;
+		}
+		res = &region;
+	}
 	if (!res) {
 		dev_err(&pdev->dev,
 			"failed to locate DT /reserved-memory resource\n");
