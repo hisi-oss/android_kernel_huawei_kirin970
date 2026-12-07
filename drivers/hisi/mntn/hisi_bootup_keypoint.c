@@ -20,6 +20,8 @@
 #include <linux/semaphore.h>
 #include <linux/io.h>
 #include <linux/of.h>
+#include <linux/proc_fs.h>
+#include <linux/uaccess.h>
 #include <linux/hisi/rdr_pub.h>
 #include <linux/hisi/util.h>
 #include <linux/hisi/hisi_bootup_keypoint.h>
@@ -125,6 +127,31 @@ static int clear_dfx_happen(void *arg)
 
 
 /*
+ * Userspace reports the Android boot stages. The bootloader reads the
+ * keypoint after an abnormal reset: below STAGE_ANDROID_BOOT_SUCCESS it
+ * treats the reset as a boot failure and starts its recovery methods.
+ */
+static ssize_t bootup_keypoint_write(struct file *file, const char __user *buf,
+				     size_t count, loff_t *ppos)
+{
+	u32 value;
+	int ret;
+
+	ret = kstrtou32_from_user(buf, count, 10, &value);
+	if (ret)
+		return ret;
+	if (value < STAGE_KERNEL_BOOTANIM_COMPLETE || value > STAGE_END)
+		return -EINVAL;
+	set_boot_keypoint(value);
+	return count;
+}
+
+static const struct file_operations bootup_keypoint_fops = {
+	.owner = THIS_MODULE,
+	.write = bootup_keypoint_write,
+};
+
+/*
  * Description:    sema_init clear_dfx_sem and kthread_run clear_dfx task
  * Input:          NA
  * Output:         NA
@@ -135,6 +162,8 @@ static int __init hisi_bootup_keypoint_init(void)
 	sema_init(&g_clear_dfx_sem, 0);
 	if (!kthread_run(clear_dfx_happen, NULL, "clear_dfx_happen"))
 		BB_PRINT_ERR("create thread clear_dfx_happen faild\n");
+	if (!proc_create("bootup_keypoint", 0200, NULL, &bootup_keypoint_fops))
+		BB_PRINT_ERR("create /proc/bootup_keypoint failed\n");
 
 
 	return 0;
