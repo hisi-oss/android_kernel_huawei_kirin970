@@ -35,6 +35,11 @@ extern int cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 extern struct page *cma_alloc(struct cma *cma, size_t count, unsigned int align,
 			      gfp_t gfp_mask);
 extern bool cma_release(struct cma *cma, const struct page *pages, unsigned int count);
+extern int cma_alloc_at(struct cma *cma, unsigned long pfn, unsigned long count,
+			gfp_t gfp_mask);
+extern struct page *cma_alloc_reuse(struct cma *cma, size_t count,
+				    unsigned int align,
+				    const unsigned long *reuse, gfp_t gfp_mask);
 
 extern int cma_for_each_area(int (*it)(struct cma *cma, void *data), void *data);
 #endif

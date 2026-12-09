@@ -534,6 +534,164 @@ bool cma_release(struct cma *cma, const struct page *pages, unsigned int count)
 	return true;
 }
 
+/*
+ * Allocate [start, end) of @cma, leaving out the pages marked in @keep.
+ * Those are already owned by the caller and are handed over as they are.
+ * On failure, everything allocated here is freed again.
+ */
+static int cma_alloc_range_keep(struct cma *cma, unsigned long start,
+				unsigned long end, const unsigned long *keep,
+				gfp_t gfp_mask)
+{
+	unsigned long pfn = start, run;
+	int ret = 0;
+
+	while (pfn < end) {
+		if (keep && test_bit(pfn - cma->base_pfn, keep)) {
+			pfn++;
+			continue;
+		}
+		run = pfn;
+		while (run < end &&
+		       !(keep && test_bit(run - cma->base_pfn, keep)))
+			run++;
+		mutex_lock(&cma_mutex);
+		ret = alloc_contig_range(pfn, run, MIGRATE_CMA, gfp_mask);
+		mutex_unlock(&cma_mutex);
+		if (ret)
+			break;
+		pfn = run;
+	}
+
+	if (ret) {
+		/* undo the runs that did succeed */
+		unsigned long p = start;
+
+		while (p < pfn) {
+			if (keep && test_bit(p - cma->base_pfn, keep)) {
+				p++;
+				continue;
+			}
+			free_contig_range(p, 1);
+			p++;
+		}
+	}
+	return ret;
+}
+
+/**
+ * cma_alloc_at() - allocate a fixed range of pages
+ * @cma:   Contiguous memory region (order_per_bit must be 0).
+ * @pfn:   First page frame of the range.
+ * @count: Number of pages.
+ * @gfp_mask: GFP mask passed to alloc_contig_range().
+ *
+ * Returns 0 on success, -EINVAL if the range is outside @cma and -EBUSY if
+ * any page of it is already allocated from @cma or cannot be migrated.
+ */
+int cma_alloc_at(struct cma *cma, unsigned long pfn, unsigned long count,
+		 gfp_t gfp_mask)
+{
+	unsigned long bitmap_no;
+	int ret;
+
+	if (!cma || cma->order_per_bit || !count ||
+	    pfn < cma->base_pfn || pfn + count > cma->base_pfn + cma->count)
+		return -EINVAL;
+
+	bitmap_no = pfn - cma->base_pfn;
+	mutex_lock(&cma->lock);
+	if (find_next_bit(cma->bitmap, bitmap_no + count, bitmap_no) <
+	    bitmap_no + count) {
+		mutex_unlock(&cma->lock);
+		return -EBUSY;
+	}
+	bitmap_set(cma->bitmap, bitmap_no, count);
+	mutex_unlock(&cma->lock);
+
+	ret = cma_alloc_range_keep(cma, pfn, pfn + count, NULL, gfp_mask);
+	if (ret)
+		cma_clear_bitmap(cma, pfn, count);
+	return ret;
+}
+
+/**
+ * cma_alloc_reuse() - cma_alloc() that may reuse pages the caller holds
+ * @cma:   Contiguous memory region (order_per_bit must be 0).
+ * @count: Requested number of pages.
+ * @align: Requested alignment of pages (in PAGE_SIZE order).
+ * @reuse: Bitmap over @cma of pages the caller already allocated from @cma
+ *         and is willing to fold into the new range. The caller must keep it
+ *         stable during the call and drop the reused bits afterwards.
+ * @gfp_mask: GFP mask passed to alloc_contig_range().
+ *
+ * Works like cma_alloc(), but treats pages marked in @reuse as free. They are
+ * not migrated; they simply become part of the returned range.
+ */
+struct page *cma_alloc_reuse(struct cma *cma, size_t count, unsigned int align,
+			     const unsigned long *reuse, gfp_t gfp_mask)
+{
+	unsigned long mask, offset, bitmap_maxno, bitmap_no, pfn, i;
+	unsigned long start = 0;
+	unsigned long *avail;
+	struct page *page = NULL;
+	int ret;
+
+	if (!cma || !cma->count || cma->order_per_bit || !count || !reuse)
+		return NULL;
+
+	bitmap_maxno = cma_bitmap_maxno(cma);
+	if (count > bitmap_maxno)
+		return NULL;
+	avail = kmalloc_array(BITS_TO_LONGS(bitmap_maxno), sizeof(long),
+			      GFP_KERNEL);
+	if (!avail)
+		return NULL;
+
+	mask = cma_bitmap_aligned_mask(cma, align);
+	offset = cma_bitmap_aligned_offset(cma, align);
+
+	for (;;) {
+		mutex_lock(&cma->lock);
+		bitmap_andnot(avail, cma->bitmap, reuse, bitmap_maxno);
+		bitmap_no = bitmap_find_next_zero_area_off(avail, bitmap_maxno,
+				start, count, mask, offset);
+		if (bitmap_no >= bitmap_maxno) {
+			mutex_unlock(&cma->lock);
+			break;
+		}
+		/* reused pages are set already; mark the rest */
+		for (i = bitmap_no; i < bitmap_no + count; i++)
+			if (!test_bit(i, reuse))
+				set_bit(i, cma->bitmap);
+		mutex_unlock(&cma->lock);
+
+		pfn = cma->base_pfn + bitmap_no;
+		ret = cma_alloc_range_keep(cma, pfn, pfn + count, reuse,
+					   gfp_mask);
+		if (ret == 0) {
+			page = pfn_to_page(pfn);
+			break;
+		}
+
+		mutex_lock(&cma->lock);
+		for (i = bitmap_no; i < bitmap_no + count; i++)
+			if (!test_bit(i, reuse))
+				clear_bit(i, cma->bitmap);
+		mutex_unlock(&cma->lock);
+		if (ret != -EBUSY)
+			break;
+		start = bitmap_no + mask + 1;
+	}
+
+	kfree(avail);
+	if (page)
+		for (i = 0; i < count; i++)
+			page_kasan_tag_reset(page + i);
+	trace_cma_alloc(page ? page_to_pfn(page) : -1UL, page, count, align);
+	return page;
+}
+
 int cma_for_each_area(int (*it)(struct cma *cma, void *data), void *data)
 {
 	int i;

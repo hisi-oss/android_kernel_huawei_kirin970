@@ -22,6 +22,8 @@
 #include <linux/hisi/hisi_ion.h>
 #include <linux/mm.h>
 #include <linux/mutex.h>
+#include <linux/swap.h>
+#include <linux/vmalloc.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/scatterlist.h>
@@ -59,6 +61,12 @@ struct ion_secsg_heap {
 	u32 heap_attr;
 	u32 pool_flag;
 	int ta_init;
+	/* guard pages around protected chunks, see secsg_guard_get() */
+	unsigned long cma_base_pfn;
+	unsigned long cma_pages;
+	unsigned long *sec_map;
+	unsigned long *guard_map;
+	u8 edges_pinned;
 };
 
 #ifdef CONFIG_HISI_ION_SECSG_DEBUG
@@ -277,6 +285,163 @@ static int change_scatter_prop(struct ion_secsg_heap *secsg_heap,
 	return ret;
 }
 
+/*
+ * Guard pages
+ *
+ * The CPU prefetcher follows a linear access stream across a page boundary.
+ * When a normal page sits directly next to protected memory, reading it
+ * towards its end (or backwards towards its start) makes the prefetcher
+ * touch the protected neighbour. The memory firewall answers with SLVERR
+ * and the CPU takes an SError panic. Migration copies out of this CMA area
+ * hit that while a new DRM buffer is allocated, but any user of such a page
+ * can.
+ *
+ * So every page next to a protected chunk is either protected itself or
+ * held here as an unused guard page. A chunk is only protected once both
+ * its neighbours are covered. Guard pages are kept until a new chunk is
+ * allocated over them, rather than handed back when their chunk goes away:
+ * there are at most two per 2 MB block, and taking a page back from the
+ * page allocator right when it is needed can fail. The first and last page
+ * of the CMA area are held for good, as their outer neighbours are not
+ * ours to take.
+ */
+static bool secsg_in_cma(struct ion_secsg_heap *secsg_heap, unsigned long pfn)
+{
+	return pfn >= secsg_heap->cma_base_pfn &&
+	       pfn < secsg_heap->cma_base_pfn + secsg_heap->cma_pages;
+}
+
+static bool secsg_pfn_secure(struct ion_secsg_heap *secsg_heap,
+			     unsigned long pfn)
+{
+	return secsg_in_cma(secsg_heap, pfn) &&
+	       test_bit(pfn - secsg_heap->cma_base_pfn, secsg_heap->sec_map);
+}
+
+static int secsg_take_page(struct ion_secsg_heap *secsg_heap,
+			   unsigned long pfn)
+{
+	int tries;
+
+	for (tries = 0; tries < 3; tries++) {
+		if (!cma_alloc_at(secsg_heap->cma, pfn, 1, GFP_KERNEL))
+			return 0;
+		lru_add_drain_all();
+		drain_all_pages(NULL);
+	}
+	return -EBUSY;
+}
+
+static void secsg_guard_pin_edges(struct ion_secsg_heap *secsg_heap)
+{
+	unsigned long idx[2] = { 0, secsg_heap->cma_pages - 1 };
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		if (secsg_heap->edges_pinned & BIT(i))
+			continue;
+		if (secsg_take_page(secsg_heap,
+				    secsg_heap->cma_base_pfn + idx[i])) {
+			pr_warn_once("%s: can't pin edge page %lx\n", __func__,
+				     secsg_heap->cma_base_pfn + idx[i]);
+			continue;
+		}
+		secsg_heap->edges_pinned |= BIT(i);
+	}
+}
+
+/* make sure @pfn, next to a chunk about to be protected, is not in use */
+static int secsg_guard_get(struct ion_secsg_heap *secsg_heap,
+			   unsigned long pfn)
+{
+	unsigned long i;
+
+	if (!secsg_in_cma(secsg_heap, pfn))
+		return 0;	/* outer side of a pinned edge page */
+	i = pfn - secsg_heap->cma_base_pfn;
+	if (test_bit(i, secsg_heap->sec_map) ||
+	    test_bit(i, secsg_heap->guard_map))
+		return 0;
+	if ((i == 0 && (secsg_heap->edges_pinned & BIT(0))) ||
+	    (i == secsg_heap->cma_pages - 1 &&
+	     (secsg_heap->edges_pinned & BIT(1))))
+		return 0;
+	if (secsg_take_page(secsg_heap, pfn))
+		return -EBUSY;
+	set_bit(i, secsg_heap->guard_map);
+	return 0;
+}
+
+static void __secsg_free_page(struct ion_secsg_heap *secsg_heap,
+			      struct page *page,
+			      unsigned long size);
+
+/* give back an unprotected chunk, keeping border pages that still guard */
+static void secsg_free_chunk(struct ion_secsg_heap *secsg_heap,
+			     struct page *page, unsigned long size)
+{
+	unsigned long s = page_to_pfn(page);
+	unsigned long e = s + (size >> PAGE_SHIFT);
+	unsigned long first = s, last = e;
+	unsigned long base = secsg_heap->cma_base_pfn;
+
+	if (!secsg_heap->sec_map) {
+		__secsg_free_page(secsg_heap, page, size);
+		return;
+	}
+
+	bitmap_clear(secsg_heap->sec_map, s - base, e - s);
+	if (secsg_pfn_secure(secsg_heap, s - 1)) {
+		set_bit(s - base, secsg_heap->guard_map);
+		first++;
+	}
+	if (last > first && secsg_pfn_secure(secsg_heap, e)) {
+		set_bit(e - 1 - base, secsg_heap->guard_map);
+		last--;
+	}
+	if (last > first)
+		cma_release(secsg_heap->cma, pfn_to_page(first),
+			    (u32)(last - first));
+}
+
+/* account a freshly allocated chunk and cover its neighbours */
+static int secsg_guard_chunk(struct ion_secsg_heap *secsg_heap,
+			     struct page *page, unsigned long size)
+{
+	unsigned long pfn = page_to_pfn(page);
+	unsigned long n = size >> PAGE_SHIFT;
+
+	/* guard pages folded into the chunk by cma_alloc_reuse() */
+	bitmap_clear(secsg_heap->guard_map, pfn - secsg_heap->cma_base_pfn, n);
+	bitmap_set(secsg_heap->sec_map, pfn - secsg_heap->cma_base_pfn, n);
+	if (secsg_guard_get(secsg_heap, pfn - 1) ||
+	    secsg_guard_get(secsg_heap, pfn + n)) {
+		pr_err("%s: no guard page next to %lx+%lx, not using it\n",
+		       __func__, pfn, n);
+		secsg_free_chunk(secsg_heap, page, size);
+		return -EBUSY;
+	}
+	return 0;
+}
+
+static int secsg_guard_init(struct ion_secsg_heap *secsg_heap)
+{
+	unsigned long pages = cma_get_size(secsg_heap->cma) >> PAGE_SHIFT;
+
+	secsg_heap->cma_base_pfn = PFN_DOWN(cma_get_base(secsg_heap->cma));
+	secsg_heap->cma_pages = pages;
+	secsg_heap->sec_map = vzalloc(BITS_TO_LONGS(pages) * sizeof(long));
+	secsg_heap->guard_map = vzalloc(BITS_TO_LONGS(pages) * sizeof(long));
+	if (!secsg_heap->sec_map || !secsg_heap->guard_map) {
+		vfree(secsg_heap->sec_map);
+		vfree(secsg_heap->guard_map);
+		secsg_heap->sec_map = NULL;
+		secsg_heap->guard_map = NULL;
+		return -ENOMEM;
+	}
+	return 0;
+}
+
 static struct page *__secsg_alloc_page(struct ion_secsg_heap *secsg_heap,
 				       unsigned long size,
 				       unsigned long align)
@@ -293,8 +458,17 @@ static struct page *__secsg_alloc_page(struct ion_secsg_heap *secsg_heap,
 		page = pfn_to_page(PFN_DOWN(offset));
 	} else {
 		count = (u32)size / PAGE_SIZE;
-		page = cma_alloc(secsg_heap->cma, count,
-				 (u32)get_order((u32)align), false);
+		if (secsg_heap->sec_map) {
+			secsg_guard_pin_edges(secsg_heap);
+			page = cma_alloc_reuse(secsg_heap->cma, count,
+					       (u32)get_order((u32)align),
+					       secsg_heap->guard_map, false);
+			if (page && secsg_guard_chunk(secsg_heap, page, size))
+				page = NULL;
+		} else {
+			page = cma_alloc(secsg_heap->cma, count,
+					 (u32)get_order((u32)align), false);
+		}
 	}
 
 	return page;
@@ -492,7 +666,7 @@ free_pages:
 				     sg->length, PAGE_KERNEL);
 		flush_tlb_all();
 #endif
-		__secsg_free_page(secsg_heap, page, sg->length);
+		secsg_free_chunk(secsg_heap, page, sg->length);
 	}
 #ifdef CONFIG_NEED_CHANGE_MAPPING
 	flush_tlb_all();
@@ -543,7 +717,7 @@ static void __secsg_free_scatter(struct ion_secsg_heap *secsg_heap,
 				     sg->length, PAGE_KERNEL);
 		flush_tlb_all();
 #endif
-		__secsg_free_page(secsg_heap, sg_page(sg), sg->length);
+		secsg_free_chunk(secsg_heap, sg_page(sg), sg->length);
 	}
 #ifdef CONFIG_NEED_CHANGE_MAPPING
 	flush_tlb_all();
@@ -859,6 +1033,14 @@ static int ion_secsg_init_heap_properties(struct ion_secsg_heap *secsg_heap,
 		if (ret) {
 			pr_err("can't crate heap[%u]'s pool!\n", heap_data->id);
 			return -ENOMEM;
+		}
+	} else if (__secsg_type_filer(secsg_heap->heap_attr,
+				      ION_FLAG_SECURE_BUFFER)) {
+		ret = secsg_guard_init(secsg_heap);
+		if (ret) {
+			pr_err("can't set up heap[%u]'s guard pages!\n",
+			       heap_data->id);
+			return ret;
 		}
 	}
 
