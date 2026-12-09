@@ -17,6 +17,7 @@
 #define pr_fmt(fmt) "secsg: " fmt
 
 #include <linux/cma.h>
+#include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/genalloc.h>
 #include <linux/hisi/hisi_ion.h>
@@ -517,8 +518,9 @@ static int flush_tlb_cache_send_cmd(struct ion_buffer *buffer,
 				    struct sg_table *table,
 				    struct ion_secsg_heap *secsg_heap)
 {
-	struct platform_device *mm_ion_dev = get_mm_ion_platform_device();
+	struct scatterlist *sg = NULL;
 	int ret;
+	u32 i;
 	ktime_t _stime, _time1, _etime;
 	s64 _timedelta;
 	const s64 timeout = 5 * 1000; /* 5ms */
@@ -535,10 +537,13 @@ static int flush_tlb_cache_send_cmd(struct ion_buffer *buffer,
 		ion_flush_all_cpus_caches();
 #endif
 	} else {
-		dma_sync_sg_for_cpu(&mm_ion_dev->dev,
-				    table->sgl,
-				    table->nents,
-				    DMA_FROM_DEVICE);
+		/*
+		 * The chunks were just zeroed through the cache. Write that
+		 * back rather than discard it: invalidating dirty lines
+		 * loses the zeroes.
+		 */
+		for_each_sg(table->sgl, sg, table->nents, i)
+			__flush_dcache_area(sg_virt(sg), sg->length);
 	}
 
 	_time1 = ktime_get();
@@ -551,6 +556,17 @@ static int flush_tlb_cache_send_cmd(struct ion_buffer *buffer,
 	 * Other user don't need to do this.
 	 */
 	if (__secsg_type_filer(secsg_heap->heap_attr, buffer->flags)) {
+		/*
+		 * The DSB after the cache flush doesn't mean all writes to
+		 * the chunks have reached DDR: the interconnect acknowledges
+		 * them early, and lines the cache evicted on its own during
+		 * the memset aren't covered at all. Any such write still on
+		 * its way when the memory firewall switches is rejected with
+		 * SLVERR, which panics the phone with an asynchronous SError.
+		 * There is no barrier for this, so give them a moment to
+		 * drain. 10 us was enough in stress tests on Kirin970.
+		 */
+		udelay(10);
 		ret = change_scatter_prop(secsg_heap, buffer,
 					  ION_SEC_CMD_ALLOC);
 		if (ret)
