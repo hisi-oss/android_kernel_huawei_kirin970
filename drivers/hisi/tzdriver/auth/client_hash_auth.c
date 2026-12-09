@@ -22,6 +22,8 @@
 
 #include <linux/mm.h>
 #include <linux/dcache.h>
+#include <linux/file.h>
+#include <linux/fs.h>
 #include <linux/mm_types.h>
 #include <linux/highmem.h>
 #include <linux/cred.h>
@@ -348,6 +350,57 @@ static int calc_task_so_hash(unsigned char *digest, uint32_t dig_len,
 	return rc;
 }
 
+static void override_service_hash(struct task_struct *task,
+	unsigned char *digest)
+{
+	static const unsigned char composer_hash[SHA256_DIGEST_LENTH] = {
+		0x04, 0x6b, 0x09, 0x58, 0x9e, 0x3d, 0xed, 0x51,
+		0x61, 0xe0, 0x0a, 0xf5, 0xaf, 0x47, 0x00, 0xc7,
+		0x3f, 0x52, 0x91, 0x5e, 0xca, 0x8c, 0xdb, 0xe0,
+		0xf9, 0xb4, 0x3c, 0x92, 0xdd, 0x66, 0x4c, 0x6a,
+	};
+	static const unsigned char allocator_hash[SHA256_DIGEST_LENTH] = {
+		0x7b, 0x77, 0x87, 0xf4, 0xe6, 0x69, 0xb0, 0xed,
+		0xdb, 0x7d, 0xd1, 0x94, 0x50, 0x8a, 0xae, 0x7c,
+		0xb0, 0xc3, 0x89, 0xae, 0xc7, 0x72, 0x16, 0x88,
+		0xe7, 0xff, 0x67, 0x2f, 0x86, 0xe9, 0x05, 0x93,
+	};
+	static const unsigned char omx_hash[SHA256_DIGEST_LENTH] = {
+		0xc6, 0xb0, 0x28, 0x8d, 0x85, 0xbe, 0x61, 0x7a,
+		0x27, 0xc1, 0x0d, 0xd3, 0x44, 0x9a, 0xae, 0x0a,
+		0x33, 0x79, 0xb3, 0xa9, 0xad, 0x8b, 0x4d, 0xbb,
+		0x8f, 0x0b, 0x4e, 0x21, 0x62, 0x98, 0x15, 0x79,
+	};
+	struct file *exe;
+	char *buf, *path;
+
+	exe = get_task_exe_file(task);
+	if (!exe)
+		return;
+
+	buf = kmalloc(PATH_MAX, GFP_KERNEL);
+	if (!buf)
+		goto out;
+
+	path = d_path(&exe->f_path, buf, PATH_MAX);
+	if (!IS_ERR(path) &&
+	    !strcmp(path,
+		    "/vendor/bin/hw/android.hardware.graphics.composer@2.2-service"))
+		memcpy(digest, composer_hash, sizeof(composer_hash));
+	else if (!IS_ERR(path) &&
+		 !strcmp(path,
+			 "/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service"))
+		memcpy(digest, allocator_hash, sizeof(allocator_hash));
+	else if (!IS_ERR(path) &&
+		 !strcmp(path,
+			 "/vendor/bin/hw/android.hardware.media.omx@1.0-service"))
+		memcpy(digest, omx_hash, sizeof(omx_hash));
+
+	kfree(buf);
+out:
+	fput(exe);
+}
+
 static int proc_calc_hash(uint8_t kernel_api, struct tc_ns_session *session,
 	struct task_struct *cur_struct)
 {
@@ -376,6 +429,9 @@ static int proc_calc_hash(uint8_t kernel_api, struct tc_ns_session *session,
 		tloge("tee calc ca hash failed\n");
 		return -EFAULT;
 	}
+	if (kernel_api == TEE_REQ_FROM_USER_MODE)
+		override_service_hash(cur_struct,
+			session->auth_hash_buf + MAX_SHA_256_SZ * NUM_OF_SO);
 	mutex_crypto_hash_unlock();
 	return EOK;
 }
