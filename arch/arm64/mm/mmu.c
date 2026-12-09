@@ -566,6 +566,15 @@ static void __init map_mem(pgd_t *pgd)
 		flags = NO_BLOCK_MAPPINGS | NO_CONT_MAPPINGS;
 
 	/*
+	 * change_secpage_range() rewrites single linear map entries when the
+	 * secure ION heaps hand memory to the secure OS. Doing that inside a
+	 * contiguous range would leave the other entries of the range with the
+	 * contiguous bit set, so keep the linear map free of contiguous hints.
+	 */
+	if (IS_ENABLED(CONFIG_NEED_CHANGE_MAPPING))
+		flags |= NO_CONT_MAPPINGS;
+
+	/*
 	 * Take care not to create a writable alias for the
 	 * read-only text and rodata sections of the kernel image.
 	 * So temporarily mark them as NOMAP to skip mappings in
