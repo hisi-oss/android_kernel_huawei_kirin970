@@ -308,6 +308,23 @@ static int update_task_hash(struct mm_struct *mm,
 	}
 
 	while (start_code < end_code) {
+		struct vm_area_struct *vma = find_vma(mm, start_code);
+
+		/*
+		 * ELF load segments may be separated by unmapped alignment
+		 * padding. Hash every mapped byte in the original code range,
+		 * but never try to pin a page in an unmapped gap.
+		 * The caller holds mmap_sem throughout the walk.
+		 */
+		if (!vma || vma->vm_start >= end_code) {
+			tloge("tee hash: code range ends in an unmapped gap\n");
+			return -EFAULT;
+		}
+		if (start_code < vma->vm_start) {
+			start_code = vma->vm_start;
+			code_size = end_code - start_code;
+		}
+
 		/* Get a handle of the page we want to read */
 		rc = get_user_pages_remote(cur_struct, mm, start_code,
 			(unsigned long)PINED_PAGE_NUMBER, FOLL_FORCE,
