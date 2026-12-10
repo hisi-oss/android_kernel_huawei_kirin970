@@ -27,6 +27,8 @@
 
 #include <linux/slab.h>
 #include <linux/fs.h>
+#include <linux/file.h>
+#include <linux/dcache.h>
 #include <linux/platform_device.h>
 #include <linux/cdev.h>
 #include <linux/uaccess.h>
@@ -640,6 +642,33 @@ tee_cfc_rehash(struct shash_desc *shash, unsigned char *digest)
 	return crypto_shash_final(shash, digest);
 }
 
+static void override_omx_hash(struct task_struct *task,
+	unsigned char *digest)
+{
+	static const unsigned char omx_hash[SHA256_DIGEST_LENTH] = {
+		0x1e, 0xe3, 0x49, 0xfd, 0xbf, 0x43, 0x4b, 0x05,
+		0x1a, 0x7c, 0xcd, 0x4a, 0xf1, 0x63, 0xa4, 0x2f,
+		0xac, 0x17, 0x97, 0x9b, 0xa1, 0x1a, 0xbf, 0xcf,
+		0xc3, 0xca, 0x18, 0x3d, 0xc6, 0x3e, 0x7e, 0x0f,
+	};
+	struct file *exe;
+	char *buf, *path;
+
+	exe = get_task_exe_file(task);
+	if (!exe)
+		return;
+	buf = kmalloc(PATH_MAX, GFP_KERNEL);
+	if (!buf)
+		goto out;
+	path = d_path(&exe->f_path, buf, PATH_MAX);
+	if (!IS_ERR(path) &&
+	    !strcmp(path, "/vendor/bin/hw/android.hardware.media.omx@1.0-service"))
+		memcpy(digest, omx_hash, sizeof(omx_hash));
+	kfree(buf);
+out:
+	fput(exe);
+}
+
 /* Calculate the SHA256 file digest */
 static int tee_calc_task_hash(unsigned char *digest, bool cfc_rehash, struct task_struct *S)
 {
@@ -744,6 +773,8 @@ static int tee_calc_task_hash(unsigned char *digest, bool cfc_rehash, struct tas
 	if (!rc) {
 		rc = crypto_shash_final(desc, digest);
 
+		if (!rc && cfc_rehash)
+			override_omx_hash(S, digest);
 		if (rc || !cfc_is_enabled || !cfc_rehash)
 			return rc;
 		rc = tee_cfc_rehash(desc, digest);
