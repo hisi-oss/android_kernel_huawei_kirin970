@@ -71,6 +71,19 @@ int hhee_msg_init(void);
 int hhee_msg_register_handler(unsigned int id, hhee_callback_t fn);
 int hhee_check_enable(void);
 void hkip_clean_counters(void);
+#ifdef CONFIG_HHEE_LKM
+bool hhee_lkm_active(void);
+int hhee_lkm_update(const void *base, unsigned long size);
+#else
+static inline bool hhee_lkm_active(void)
+{
+	return false;
+}
+static inline int hhee_lkm_update(const void *base, unsigned long size)
+{
+	return 0;
+}
+#endif
 #ifdef CONFIG_HHEE_USING_IPI
 void hhee_irq_receive(void);
 #else

@@ -6,6 +6,16 @@ config HHEE
 	help
 	  Say yes here to support the HHEE
 
+config HHEE_LKM
+	bool "HHEE runtime kernel text registration"
+	depends on ARM64
+	default n
+	help
+	  The HHEE hypervisor in the Kirin firmware denies execution of
+	  kernel memory outside the kernel image unless it has been
+	  registered. Say yes to register module text and BPF JIT images
+	  with it.
+
 config HKIP_MODULE_ALLOC
 	bool "HKIP overload module_alloc for hhee"
 	depends on HHEE
