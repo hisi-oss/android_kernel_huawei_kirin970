@@ -925,6 +925,8 @@ void __weak bpf_jit_free(struct bpf_prog *fp)
 	if (fp->jited) {
 		struct bpf_binary_header *hdr = bpf_jit_binary_hdr(fp);
 
+		/* HHEE only releases registered text once it is made writable again */
+		set_memory_rw((unsigned long)hdr, hdr->pages);
 		bpf_jit_binary_free(hdr);
 
 		WARN_ON_ONCE(!bpf_prog_kallsyms_verify_off(fp));
