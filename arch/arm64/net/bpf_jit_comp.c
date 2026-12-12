@@ -31,6 +31,10 @@
 
 #include "bpf_jit.h"
 
+#ifdef CONFIG_HHEE
+#include <linux/hisi/hkip_hhee.h>
+#endif
+
 #define TMP_REG_1 (MAX_BPF_JIT_REG + 0)
 #define TMP_REG_2 (MAX_BPF_JIT_REG + 1)
 #define TCALL_CNT (MAX_BPF_JIT_REG + 2)
@@ -996,6 +1000,9 @@ skip_init_ctx:
 			goto out_off;
 		}
 		bpf_jit_binary_lock_ro(header);
+#ifdef CONFIG_HHEE
+	hhee_lkm_update(header, header->pages << PAGE_SHIFT);
+#endif
 	} else {
 		jit_data->ctx = ctx;
 		jit_data->image = image_ptr;
