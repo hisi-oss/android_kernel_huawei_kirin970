@@ -68,7 +68,7 @@ static struct page *__seccg_cma_alloc(struct ion_seccg_heap *seccg_heap,
 	unsigned long offset = 0;
 
 	if (!seccg_heap->static_cma_region)
-		return cma_alloc(seccg_heap->cma, count, align, false);
+		return cma_alloc(seccg_heap->cma, count, align, GFP_KERNEL);
 
 	offset = gen_pool_alloc(seccg_heap->static_cma_region,
 				size);

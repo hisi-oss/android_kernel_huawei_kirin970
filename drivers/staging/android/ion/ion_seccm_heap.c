@@ -135,7 +135,7 @@ static void list_for_drm_create_mem(struct ion_seccm_heap *seccm_heap)
 	while (nr) {
 		pg = cma_alloc(seccm_heap->cma, alloc_count,
 				   sz2order(per_bit_sz),
-				   false);
+				   GFP_KERNEL);
 		if (!pg)
 			break;
 
@@ -253,7 +253,7 @@ static void seccm_add_pool(struct ion_seccm_heap *seccm_heap)
 	while (nr) {
 		pg = cma_alloc(seccm_heap->cma,
 			       (size_t)(1UL << sz2order(per_alloc_sz)),
-			       sz2order(per_bit_sz), false);
+			       sz2order(per_bit_sz), GFP_KERNEL);
 		if (!pg)
 			break;
 

@@ -193,7 +193,7 @@ static int __seccg_create_static_cma_region(struct ion_seccg_heap *seccg_heap,
 {
 	struct page *page = NULL;
 
-	page = cma_alloc(seccg_heap->cma, cma_size >> PAGE_SHIFT, 0, false);
+	page = cma_alloc(seccg_heap->cma, cma_size >> PAGE_SHIFT, 0, GFP_KERNEL);
 	if (!page) {
 		pr_err("%s cma_alloc failed!cma_base 0x%llx cma_size 0x%llx\n",
 		       __func__, cma_base, cma_size);

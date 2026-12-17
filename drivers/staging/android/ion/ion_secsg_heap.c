@@ -475,7 +475,7 @@ static struct page *__secsg_alloc_page(struct ion_secsg_heap *secsg_heap,
 			for (;;) {
 				page = cma_alloc_reuse(secsg_heap->cma, count,
 						       (u32)get_order((u32)align),
-						       secsg_heap->guard_map, false);
+						       secsg_heap->guard_map, GFP_KERNEL);
 				if (!page ||
 				    !secsg_guard_chunk(secsg_heap, page, size))
 					break;
@@ -490,7 +490,7 @@ static struct page *__secsg_alloc_page(struct ion_secsg_heap *secsg_heap,
 				secsg_free_chunk(secsg_heap, held[--nheld], size);
 		} else {
 			page = cma_alloc(secsg_heap->cma, count,
-					 (u32)get_order((u32)align), false);
+					 (u32)get_order((u32)align), GFP_KERNEL);
 		}
 	}
 
@@ -1022,7 +1022,7 @@ static int secsg_create_pool(struct ion_secsg_heap *secsg_heap)
 	}
 	gen_pool_set_algo(secsg_heap->pool, gen_pool_best_fit, NULL);
 
-	page = cma_alloc(secsg_heap->cma, cma_size >> PAGE_SHIFT, 0, false);
+	page = cma_alloc(secsg_heap->cma, cma_size >> PAGE_SHIFT, 0, GFP_KERNEL);
 	if (!page) {
 		pr_err("%s cma_alloc failed!cma_base 0x%llx cma_size 0x%llx\n",
 			__func__, cma_base, cma_size);

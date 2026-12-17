@@ -199,7 +199,7 @@ static void pre_alloc_wk_func(struct work_struct *work)
 
 	if ((unsigned long)atomic64_read(&ion_dma_camera_heap->prealloc_cnt) > PREALLOC_NWK)
 		return;
-	page = cma_alloc(ion_dma_camera_cma, PREALLOC_CNT, PREALLOC_ALIGN, false);
+	page = cma_alloc(ion_dma_camera_cma, PREALLOC_CNT, PREALLOC_ALIGN, GFP_KERNEL);
 	if (page) {
 		addr = page_to_phys(page);
 		memset(phys_to_virt(addr), 0x0, PREALLOC_CNT * PAGE_SIZE); /* unsafe_function_ignore: memset  */
@@ -693,7 +693,7 @@ struct ion_heap *ion_static_dma_pool_heap_create(struct ion_platform_heap *heap_
 	}
 
 	size = cma_get_size(mm_camera_pool);
-	page = cma_alloc(mm_camera_pool, size >> PAGE_SHIFT, 0, false);
+	page = cma_alloc(mm_camera_pool, size >> PAGE_SHIFT, 0, GFP_KERNEL);
 
 	if (!page) {
 		pr_err("%s, mm_camera_pool cma_alloc out of memory!\n", __func__);
