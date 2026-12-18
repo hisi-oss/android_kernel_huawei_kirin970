@@ -1,0 +1,96 @@
+/dts-v1/;
+
+/include/ "../variants/cor-al00.dtsi"
+
+/ {
+	hisi,boardid = <0x06 0x09 0x03 0x02>;
+	hisi,boardname = "COR_AL00_VB";
+	hisi,modem_id = "9d\b";
+	hisi,product_name = "COR-AL00";
+
+	huawei,lcd_panel {
+		product_id = <0x2328>;
+	};
+
+	pinmux@e896c000 {
+
+		gpio006_pmx_func {
+			pinctrl-single,pins = <0x10 0x00>;
+		};
+
+		gpio007_pmx_func {
+			pinctrl-single,pins = <0x14 0x00>;
+		};
+	};
+
+	pinmux@e896c800 {
+
+		gpio006_cfg_func {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio006_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio007_cfg_func {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio007_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio030_cfg_func {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio030_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio040_cfg_func {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+
+		gpio040_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x02 0x02 0x00 0x02>;
+		};
+	};
+
+	pinmux@fff11800 {
+
+		gpio208_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio208_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+	};
+
+	amba {
+
+		i2c@FDF0C000 {
+			status = "disabled";
+
+			nfc@28 {
+				status = "disabled";
+			};
+		};
+	};
+
+	devcheck {
+		nfc = <0x00>;
+	};
+
+	nfc_exist {
+		nfc_exist_flag = "0";
+	};
+
+	hisi_cust_cfg {
+		ini_file_name = "/vendor/etc/cfg_cor_al00_hisi.ini";
+	};
+};
+
+/include/ "../overlays/cor-al00-vb.dtsi"

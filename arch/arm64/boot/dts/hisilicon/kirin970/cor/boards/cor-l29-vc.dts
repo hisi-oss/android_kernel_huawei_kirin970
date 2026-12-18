@@ -1,0 +1,84 @@
+/dts-v1/;
+
+/include/ "../variants/cor-l29.dtsi"
+
+/ {
+	hisi,boardid = <0x06 0x09 0x05 0x05>;
+	hisi,boardname = "COR_L29_VC";
+	hisi,modem_id = "9d@";
+	hisi,product_name = "COR-L29";
+
+	huawei,lcd_panel {
+		product_id = <0x2328>;
+	};
+
+	pinmux@e896c800 {
+
+		gpio030_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio030_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio040_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio040_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+	};
+
+	pinmux@fff11800 {
+
+		gpio208_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio208_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+	};
+
+	amba {
+
+		i2c@FDF0C000 {
+			status = "ok";
+
+			nfc@28 {
+				status = "ok";
+			};
+		};
+	};
+
+	hw_antenna_board_match {
+		compatible = "huawei,antenna_board_match";
+		status = "ok";
+		phandle = <0x33e>;
+	};
+
+	antenna_board_adc_match {
+		compatible = "huawei,antenna_board_adc_match";
+		antenna_board_adc_channel = <0x0c>;
+		antenna_board_match_range = <0x339 0x3cf>;
+		status = "ok";
+		phandle = <0x33f>;
+	};
+
+	nfc_exist {
+		nfc_exist_flag = "1";
+	};
+
+	hisi_cust_cfg {
+		ini_file_name = "/vendor/etc/cfg_cor_lx9_hisi.ini";
+	};
+
+	__symbols__ {
+		hw_antenna_board_match = "/hw_antenna_board_match";
+		antenna_board_adc_match = "/antenna_board_adc_match";
+	};
+};
+
+/include/ "../overlays/cor-l29-vc.dtsi"

@@ -1,0 +1,65 @@
+/dts-v1/;
+
+/include/ "../variants/cor-l29.dtsi"
+
+/ {
+	hisi,boardid = <0x06 0x09 0x03 0x05>;
+	hisi,boardname = "COR_L29_VB";
+	hisi,modem_id = "9d<";
+	hisi,product_name = "COR-L29";
+
+	huawei,lcd_panel {
+		product_id = <0x2328>;
+	};
+
+	pinmux@e896c800 {
+
+		gpio030_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio030_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio040_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio040_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+	};
+
+	pinmux@fff11800 {
+
+		gpio208_cfg_func {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+
+		gpio208_cfg_idle {
+			pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+		};
+	};
+
+	amba {
+
+		i2c@FDF0C000 {
+			status = "ok";
+
+			nfc@28 {
+				status = "ok";
+			};
+		};
+	};
+
+	nfc_exist {
+		nfc_exist_flag = "1";
+	};
+
+	hisi_cust_cfg {
+		ini_file_name = "/vendor/etc/cfg_cor_lx9_hisi.ini";
+	};
+};
+
+/include/ "../overlays/cor-l29-vb.dtsi"

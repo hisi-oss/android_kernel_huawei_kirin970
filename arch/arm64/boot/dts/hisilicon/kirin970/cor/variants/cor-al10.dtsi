@@ -1,0 +1,5 @@
+/include/ "../cor-common.dtsi"
+
+/ {
+	hisi,product_name = "COR-AL10";
+};
