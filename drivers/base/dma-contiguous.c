@@ -199,7 +199,7 @@ struct page *dma_alloc_from_contiguous(struct device *dev, size_t count,
 		align = CONFIG_CMA_ALIGNMENT;
 
 	return cma_alloc(dev_get_cma_area(dev), count, align,
-			gfp_mask & __GFP_NOWARN);
+			GFP_KERNEL | (gfp_mask & __GFP_NOWARN));
 }
 
 /**
