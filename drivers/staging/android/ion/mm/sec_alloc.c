@@ -177,7 +177,7 @@ static struct sg_table *secmem_alloc_contig(struct cma *cma, unsigned long size,
 
 	count = (u32)size / PAGE_SIZE;
 
-	page = cma_alloc(cma, count, (u32)get_order((u32)align), false);
+	page = cma_alloc(cma, count, (u32)get_order((u32)align), GFP_KERNEL);
 	if (!page)
 		goto free_table;
 
@@ -278,7 +278,7 @@ static struct sg_table *secmem_alloc_sg(struct cma *cma, unsigned long size,
 			alloc_size = size_remaining;
 
 		count = alloc_size / PAGE_SIZE;
-		page = cma_alloc(cma, count, (u32)get_order((u32)align), false);
+		page = cma_alloc(cma, count, (u32)get_order((u32)align), GFP_KERNEL);
 		if (!page) {
 			pr_err("alloc fail, alloc_size:0x%lx\n", alloc_size);
 			goto free_pages;
