@@ -1341,7 +1341,7 @@ static enum compact_result __compact_finished(struct zone *zone,
 
 #ifdef CONFIG_CMA
 		/* MIGRATE_MOVABLE can fallback on MIGRATE_CMA */
-		if (migratetype == MIGRATE_MOVABLE &&
+		if ((cc->gfp_mask & __GFP_CMA) &&
 			!list_empty(&area->free_list[MIGRATE_CMA]))
 			return COMPACT_SUCCESS;
 #endif
@@ -1529,7 +1529,8 @@ static enum compact_result compact_zone(struct zone *zone, struct compact_contro
 	INIT_LIST_HEAD(&cc->freepages);
 	INIT_LIST_HEAD(&cc->migratepages);
 
-	cc->migratetype = gfpflags_to_migratetype(cc->gfp_mask);
+	/* CMA allocations compact like any other movable allocation */
+	cc->migratetype = gfpflags_to_migratetype(cc->gfp_mask & ~__GFP_CMA);
 	ret = compaction_suitable(zone, cc->order, cc->alloc_flags,
 							cc->classzone_idx);
 	/* Compaction is likely to fail */

@@ -2348,7 +2348,7 @@ static int wp_page_copy(struct vm_fault *vmf)
 		if (!new_page)
 			goto oom;
 	} else {
-		new_page = alloc_page_vma(GFP_HIGHUSER_MOVABLE, vma,
+		new_page = alloc_page_vma(GFP_HIGHUSER_MOVABLE | __GFP_CMA, vma,
 				vmf->address);
 		if (!new_page)
 			goto oom;
@@ -2775,10 +2775,11 @@ int do_swap_page(struct vm_fault *vmf)
 	if (!page) {
 		if (vma_readahead)
 			page = do_swap_page_readahead(entry,
-				GFP_HIGHUSER_MOVABLE, vmf, &swap_ra);
+				GFP_HIGHUSER_MOVABLE | __GFP_CMA, vmf, &swap_ra);
 		else
 			page = swapin_readahead(entry,
-				GFP_HIGHUSER_MOVABLE, vma, vmf->address);
+				GFP_HIGHUSER_MOVABLE | __GFP_CMA, vma,
+				vmf->address);
 		if (!page) {
 			/*
 			 * Back out if somebody else faulted in this pte
@@ -3513,7 +3514,8 @@ static int do_cow_fault(struct vm_fault *vmf)
 	if (unlikely(anon_vma_prepare(vma)))
 		return VM_FAULT_OOM;
 
-	vmf->cow_page = alloc_page_vma(GFP_HIGHUSER_MOVABLE, vma, vmf->address);
+	vmf->cow_page = alloc_page_vma(GFP_HIGHUSER_MOVABLE | __GFP_CMA, vma,
+				       vmf->address);
 	if (!vmf->cow_page)
 		return VM_FAULT_OOM;
 
